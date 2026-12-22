@@ -1,0 +1,7 @@
+pandas>=2.2,<3
+numpy>=1.26,<3
+requests>=2.31
+google-cloud-bigquery>=3.25
+db-dtypes>=1.2
+pyarrow>=15
+yfinance>=0.2.54

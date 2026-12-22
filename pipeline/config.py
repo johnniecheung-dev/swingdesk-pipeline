@@ -1,0 +1,124 @@
+"""Settings for the daily pipeline. Change values here, not in the other files."""
+
+# ── BigQuery ────────────────────────────────────────────────────────────
+PROJECT = "project-e9d2fd10-2f46-46e8-b18"
+DATASET = "market_data"
+
+PRICE_TABLE   = f"{PROJECT}.{DATASET}.stock_daily_metrics"
+PROFILE_TABLE = f"{PROJECT}.{DATASET}.company_profile"
+STAGING_TABLE = f"{PROJECT}.{DATASET}.stg_upload_temp"
+SPLIT_FLAGS_TABLE = f"{PROJECT}.{DATASET}.split_flags"
+
+# ── Website output (GitHub Pages serves the docs/ folder) ───────────────
+SITE_DIR = "docs"
+
+# ── Download (Yahoo Finance) ────────────────────────────────────────────
+REDOWNLOAD_TRADING_DAYS = 5      # fix #7: re-download the last N trading days every run
+MIN_INTERVAL            = 0.25   # seconds between any two Yahoo requests (all threads)
+MAX_WORKERS             = 5
+MAX_RETRIES             = 3
+RETRY_PASS_PAUSE_SEC    = 45     # pause before the second pass over failed tickers
+MIN_SUCCESS_RATE        = 0.97   # below this, nothing is uploaded or published
+MARKET_CLOSE_BUFFER     = "16:30"  # New York time; a bar dated today is dropped before this
+REFERENCE_TICKER        = "SPY"  # used to detect weekends / holidays
+MAX_TICKER_LEN          = 8
+
+# ── Split report (flag only, nothing is changed automatically) ──────────
+SPLIT_JUMP_UP        = 1.40   # close / previous close at or above this is flagged
+SPLIT_JUMP_DOWN      = 0.60   # ... at or below this is flagged
+SPLIT_RESTATE_TOL    = 0.10   # re-downloaded close differs from the stored close by >10%
+COMMON_SPLIT_RATIOS  = [2, 3, 4, 5, 10, 20, 1/2, 1/3, 1/4, 1/5, 1/10, 1/20, 3/2, 2/3]
+
+# ── Delisting report ────────────────────────────────────────────────────
+STALE_TRADING_DAYS = 5   # a listed ticker with no bar in the last N trading days is reported
+
+# ── Breadth (Momentum Breadth Dashboard v2.8 settings) ──────────────────
+BREADTH_EXCLUDE = ["QQQ", "SPY", "VIX", "IWM", "DIA"]   # also: any ticker whose sector is 'Index'
+MA50_PERIOD  = 50
+MA200_PERIOD = 200
+NH_PERIOD    = 252
+
+DISPLAY_DAYS     = 380   # calendar days shown on the charts
+WARMUP_DAYS      = 60    # fix c: extra calendar days computed, then dropped (10-day MAs, regime confirmation)
+Q1_LOOKBACK_DAYS = 850   # calendar days pulled for long windows (display + warm-up + 252-day history)
+
+THRESHOLD_21D = 15.0
+THRESHOLD_13D = 15.0
+
+BULL_RATIO_65D = 1.5
+BEAR_RATIO_65D = 1.0
+MA50_BULL      = 55.0
+MA50_BEAR      = 40.0
+NET_HIGHS_BEAR = -1.0
+
+REGIME_CONFIRM_DAYS = 3
+REGIME_USE_NH_MA    = True
+
+PARTIAL_DAY_MIN_FRAC = 0.90
+
+CASCADE_65D_MIN = 1.5
+CASCADE_13D_MAX = 0.7
+
+LEADERS_RS_MIN          = 90
+LEADERS_COHORT_DAYS     = 20
+LEADERS_PRESSURE_OFF_HI = -15.0
+
+FILTER_RET_65D   = 25.0
+FILTER_RS        = LEADERS_RS_MIN
+FILTER_VOL_RATIO = 1.0
+
+SECTOR_STRONG   = 40
+SECTOR_MODERATE = 15
+
+NET_HIGHS_MA_PERIOD   = 10
+NH_52W_HIGH_PROXIMITY = 0.995
+NH_52W_LOW_PROXIMITY  = 1.005
+
+assert Q1_LOOKBACK_DAYS - (DISPLAY_DAYS + WARMUP_DAYS) >= int(NH_PERIOD * 1.45) + 10, \
+    "Q1_LOOKBACK_DAYS too short for a full NH_PERIOD history before the first computed day"
+
+# ── Watchlist (Combined Watchlist script settings) ──────────────────────
+WL_QUERY_DAYS        = 1000  # calendar days pulled from BigQuery
+WL_COMPUTE_MONTHS    = 24
+WL_DISPLAY_MONTHS    = 6
+RS_THRESHOLD         = 92
+RS_HORIZON           = "standard"   # "standard" = rs_rating | "3m" = rs_rating_3m
+RS_LINE_BENCHMARK    = "SPY"
+SECTOR_EXCLUSION     = ""           # e.g. "Biotechnology" (matched against industry); blank = none
+ATR_PERIOD           = 14
+ATR_MULTIPLIER       = 3
+CHANDELIER_LOOKBACK  = 22
+ATR_PCT_MIN          = 3.5
+SWEETSPOT_LOOKBACK   = 63
+EARNINGS_TIMEOUT_SEC = 20           # per ticker
+
+# Launch Pad
+LP_LOOKBACK_DAYS      = 5
+LP_EMA_SPREAD_MAX     = 3.0
+LP_REQUIRE_UPTREND    = True
+LP_ATR_RELATIVE_MAX   = 1.15
+LP_MIN_PRIOR_MOVE     = 15.0
+LP_ATR_DIST_EMA20_MAX = 2.0
+
+# EMA Pullback Reclaim
+EPR_RSI_DIP_THRESHOLD = 53.0
+EPR_EMA20_NEAR_PCT    = 2.0
+EPR_MAX_RED_BAR_DROP  = 9.0
+EPR_EMA50_SLOPE_BARS  = 3
+EPR_COOLDOWN_BARS     = 10
+
+# Bull Flag
+BF_PARABOLIC_ATR_MIN  = 5.0
+BF_PARABOLIC_RSI_MIN  = 80.0
+BF_PARABOLIC_DIST_MIN = 100.0
+BF_LOOKBACK_BARS      = 10
+BF_EMA20_NEAR_PCT     = 2.0
+BF_COOLDOWN_BARS      = 10
+
+# Pocket Pivot
+PP_DOWN_VOL_LOOKBACK = 10
+PP_EMA20_ATR_DIST    = 2.0
+PP_NEAR_HIGH_PCT     = 15.0
+PP_MAX_ATR_EXTENSION = 2.0
+PP_COOLDOWN_BARS     = 5
+PP_REQUIRE_UPTREND   = True

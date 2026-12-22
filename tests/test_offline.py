@@ -1,0 +1,89 @@
+"""Offline checks on synthetic prices (no BigQuery, no Yahoo)."""
+import json, sys, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import numpy as np, pandas as pd
+from pipeline import breadth, watchlist, splits, config as C
+
+rng = np.random.default_rng(1)
+dates = pd.bdate_range("2023-06-01", "2026-12-18")
+
+def synth(n=120):
+    rows = []
+    for i in range(n):
+        t = "SPY" if i == 0 else f"T{i:03d}"
+        drift = 0.0004 if i == 0 else rng.normal(0.0008, 0.001)
+        vol = 0.01 if i == 0 else rng.uniform(0.02, 0.045)
+        start = 0 if i < 100 else rng.integers(300, 700)       # some young tickers
+        d = dates[start:]
+        c = 50 * np.exp(np.cumsum(rng.normal(drift, vol, len(d))))
+        h = c * (1 + rng.uniform(0, vol, len(d))); l = c * (1 - rng.uniform(0, vol, len(d)))
+        o = (h + l) / 2
+        rows.append(pd.DataFrame({"ticker": t, "date": d, "open": o, "high": h, "low": l, "close": c,
+                                  "volume": rng.integers(1e5, 1e7, len(d)).astype(float)}))
+    df = pd.concat(rows, ignore_index=True)
+    # RS: percent rank of 63-day return per date (stand-in for the real RS)
+    df["ret63"] = df.groupby("ticker")["close"].pct_change(63)
+    df["rs_rating"] = (df.groupby("date")["ret63"].rank(pct=True) * 99).round()
+    df["rs_rating_3m"] = df["rs_rating"]
+    return df.drop(columns="ret63")
+
+df = synth()
+
+# ── watchlist ──
+w = df.copy()
+w["rs_change_20d_pct"] = w.groupby("ticker")["rs_rating"].transform(lambda s: (s - s.shift(20)) / s.shift(20) * 100)
+w["company_name"] = w["ticker"]; w["sector"] = "Technology"; w["industry"] = None; w["specialty"] = None
+# a stale ticker that stopped trading 3 days ago with RS 99
+stale = w[w.ticker == "T001"].copy(); w = w[~((w.ticker == "T001") & (w.date > dates[-4]))]
+old_rs = watchlist.C.RS_THRESHOLD; watchlist.C.RS_THRESHOLD = 60; watchlist.C.ATR_PCT_MIN = 1.0
+check, rows, charts = watchlist.compute(w)
+assert "T001" not in charts, "stale ticker must not qualify"
+assert rows, "expected some qualifying tickers"
+js = watchlist.to_js(check, rows, charts, {"T005"})
+print("watchlist:", check.date(), len(rows), "rows; signals today:", sum(1 for r in rows if r["Signal_today"]))
+ref = open("/home/user/site_orig/watchlist_data.js").read()
+refd = json.loads(ref[len("window.WL="):].rstrip().rstrip(";"))
+mine = json.loads(js[len("window.WL="):].rstrip().rstrip(";"))
+assert set(mine) == set(refd), (set(mine), set(refd))
+assert set(mine["rows"][0]) == set(refd["rows"][0]), set(mine["rows"][0]) ^ set(refd["rows"][0])
+rc = next(iter(refd["charts"].values())); mc = next(iter(mine["charts"].values()))
+assert set(mc) == set(rc), set(mc) ^ set(rc)
+print("watchlist format matches the live file; chart bars:", len(mc["d"]), "(live:", len(rc["d"]), ")")
+os.makedirs("/tmp/claude-0/s/971064817201/scratchpad/site_test", exist_ok=True)
+open("/tmp/claude-0/s/971064817201/scratchpad/site_test/watchlist_data.js", "w").write(js)
+
+# ── breadth ──
+target = "2026-12-18"
+first = pd.Timestamp(target) - pd.Timedelta(days=C.Q1_LOOKBACK_DAYS)
+b = df[df.date >= first].sort_values(["ticker", "date"]).copy()
+b["sector"] = np.where(b.ticker.str[-1].isin(list("02468")), "Technology", "Unknown")
+g = b.groupby("ticker")["close"]
+b["rn"] = b.groupby("ticker").cumcount() + 1
+for n in (65, 21, 13): b[f"ret_{n}d"] = g.pct_change(n) * 100
+b["ma50"] = g.transform(lambda s: s.rolling(50).mean()); b["ma200"] = g.transform(lambda s: s.rolling(200).mean())
+b["high_52w"] = g.transform(lambda s: s.rolling(252).max()); b["low_52w"] = g.transform(lambda s: s.rolling(252).min())
+b["rs_max_cohort"] = b.groupby("ticker")["rs_rating"].transform(lambda s: s.rolling(20, min_periods=1).max())
+b = b[(b.date >= pd.Timestamp(target) - pd.Timedelta(days=C.DISPLAY_DAYS + C.WARMUP_DAYS)) & b.ret_65d.notna()]
+today = b[b.date == b.date.max()].copy()
+today["vol_ma50"] = today["volume"] * 0.8
+br, top20, sec = breadth.compute(b, today, target)
+assert br.date.min() >= pd.Timestamp(target) - pd.Timedelta(days=C.DISPLAY_DAYS)
+txt = breadth.to_json(br, top20, sec, "2026-12-19T00:00:00+00:00")
+d = json.loads(txt)
+live = json.loads(open("/home/user/site_orig/index.html").read().split('<script id="data" type="application/json">')[1].split("</script>")[0])
+assert set(d["breadth"][0]) == set(live["breadth"][0]), set(d["breadth"][0]) ^ set(live["breadth"][0])
+if d["top20"]: assert set(d["top20"][0]) == set(live["top20"][0])
+assert set(d["sectors"][0]) == set(live["sectors"][0])
+print("breadth:", len(d["breadth"]), "days", d["breadth"][0]["date"], "→", d["breadth"][-1]["date"],
+      "| top20:", len(d["top20"]), "| sectors:", d["sectors"], "| regime:", d["breadth"][-1]["regime"])
+open("/tmp/claude-0/s/971064817201/scratchpad/site_test/data.json", "w").write(txt)
+
+# ── split detection ──
+new = pd.DataFrame({"ticker": ["AAA"] * 3 + ["BBB"] * 3, "date": pd.to_datetime(["2026-12-16", "2026-12-17", "2026-12-18"] * 2).date,
+                    "close": [50, 51, 52, 100, 101, 50.4]})
+stored = pd.DataFrame({"ticker": ["AAA"] * 3 + ["BBB"] * 3, "date": pd.to_datetime(["2026-12-15", "2026-12-16", "2026-12-17"] * 2).date,
+                       "close": [99, 100, 102, 99, 100, 101]})
+f = splits.detect(new, stored, [{"ticker": "AAA", "date": pd.Timestamp("2026-12-16").date(), "ratio": "2:1"}],
+                  pd.Timestamp("2026-12-16").date())
+print(f.to_string()); assert set(f.check) == {"yahoo_event", "restated", "jump"}
+print("ALL OFFLINE CHECKS PASSED")

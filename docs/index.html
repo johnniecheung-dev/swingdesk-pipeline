@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momentum Breadth Dashboard</title>
+<meta name="claude:search" content="A stock market breadth dashboard for swing and momentum traders. It shows the current market regime, up/down momentum ratios over a quarter, a month and two weeks, moving-average participation, net new highs, leaders health and a top 20 momentum leaders table. Charts are interactive with hover details, time-range buttons and regime shading, similar to a market monitor or market internals page.">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --border: #e3e5e8;
+  --grid: #ececec;
+  --axis: #c9c9c9;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --up: #257de0;
+  --down: #ec4647;
+  --s1: #257de0;
+  --s2: #f47230;
+  --good: #0aac23;
+  --warn: #fbb315;
+  --crit: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #111111; --surface: #191919; --border: #2c2c2c; --grid: #262626; --axis: #444444;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --up: #338ced; --down: #eb6263; --s1: #338ced; --s2: #e76624;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111; --surface: #191919; --border: #2c2c2c; --grid: #262626; --axis: #444444;
+  --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --up: #338ced; --down: #eb6263; --s1: #338ced; --s2: #e76624;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text-primary);
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.wrap { max-width: 1280px; margin: 0 auto; padding: 20px 20px 48px; }
+nav.pages { display: flex; gap: 4px; margin-bottom: 12px; }
+nav.pages a { text-decoration: none; color: var(--text-secondary); padding: 5px 12px; border-radius: 8px; font-size: 13px; border: 1px solid transparent; }
+nav.pages a[aria-current="page"] { color: var(--text-primary); background: var(--surface); border-color: var(--border); font-weight: 600; }
+header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+header.top h1 { font-size: 20px; margin: 0; letter-spacing: .02em; }
+header.top .meta { color: var(--text-secondary); font-size: 13px; }
+button.theme { background: none; border: 1px solid var(--border); color: var(--text-secondary); border-radius: 6px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12px; margin-left: 10px; }
+
+.banner {
+  border-radius: 10px; padding: 14px 18px; margin-bottom: 14px;
+  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  border: 1px solid var(--rc); background: color-mix(in srgb, var(--rc) 9%, var(--surface));
+}
+.banner .regime { font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+.banner .icon { color: var(--rc); font-size: 20px; }
+.banner .days { color: var(--text-secondary); font-size: 14px; }
+.banner .flags { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.flag { border-radius: 999px; padding: 3px 10px; font-size: 12.5px; font-weight: 600; border: 1px solid var(--border); background: var(--surface); }
+.flag .i { margin-right: 5px; }
+.flag.warn .i { color: var(--warn); }
+.flag.pending .i { color: var(--text-secondary); }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.kpi .lbl { color: var(--text-secondary); font-size: 12px; }
+.kpi .val { font-size: 22px; font-weight: 700; margin: 2px 0; }
+.kpi .sub { color: var(--text-secondary); font-size: 11.5px; display: flex; align-items: center; gap: 4px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+
+.controls { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button { border: 0; background: none; padding: 5px 12px; font: inherit; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--s1) 14%, var(--surface)); color: var(--text-primary); font-weight: 600; }
+.shade-key { display: flex; gap: 12px; color: var(--text-secondary); font-size: 12px; align-items: center; }
+.shade-key span { display: inline-flex; align-items: center; gap: 5px; }
+.sw { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px 6px; margin-bottom: 10px; }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.panel h2 { font-size: 14.5px; margin: 0; }
+.panel .desc { color: var(--text-secondary); font-size: 12px; margin-top: 1px; }
+.panel .signal { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 6px 0 0; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend .ln { width: 16px; height: 0; border-top: 2px solid; display: inline-block; }
+.legend .ln.dash { border-top-style: dashed; }
+.legend .ar { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+.chart { width: 100%; position: relative; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { font-size: 11px; fill: var(--text-secondary); }
+.chart text.end { font-weight: 600; fill: var(--text-primary); }
+
+.grid2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; margin-top: 10px; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { padding: 5px 6px; text-align: right; white-space: nowrap; }
+th:nth-child(-n+3), td:nth-child(-n+3) { text-align: left; }
+thead th { color: var(--text-secondary); font-weight: 600; border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--surface); }
+thead th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
+thead th[aria-sort="descending"]::after { content: " ▼"; font-size: 9px; }
+tbody tr:nth-child(even) { background: color-mix(in srgb, var(--text-primary) 3%, transparent); }
+tbody tr:hover { background: color-mix(in srgb, var(--s1) 9%, transparent); }
+td.tk { font-weight: 700; }
+td.muted { color: var(--text-secondary); }
+.neg { color: var(--text-secondary); }
+.badge { font-size: 10.5px; font-weight: 600; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+.star { color: var(--warn); }
+.tbl-scroll { max-height: 520px; overflow: auto; }
+.foot { color: var(--text-secondary); font-size: 11.5px; margin-top: 6px; }
+details { margin-top: 10px; }
+details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; padding: 6px 0; }
+
+#tip {
+  position: fixed; pointer-events: none; z-index: 10; display: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.14); padding: 8px 10px; font-size: 12px; min-width: 170px;
+}
+#tip .d { font-weight: 700; margin-bottom: 4px; }
+#tip .r { display: flex; justify-content: space-between; gap: 14px; align-items: center; }
+#tip .r .k { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+#tip .reg { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border); color: var(--text-secondary); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="pages"><a href="index.html" aria-current="page">Market breadth</a><a href="watchlist.html">Watchlist</a></nav>
+  <header class="top">
+    <h1>Momentum Breadth Dashboard</h1>
+    <div class="meta"><span id="asof"></span> · <span id="universe"></span>
+      <button class="theme" id="themeBtn" type="button">Light / dark</button></div>
+  </header>
+
+  <section class="banner" id="banner" aria-live="polite"></section>
+  <section class="kpis" id="kpis"></section>
+
+  <div class="controls">
+    <div class="seg" id="range" role="group" aria-label="Time range">
+      <button type="button" data-n="63">3M</button>
+      <button type="button" data-n="126">6M</button>
+      <button type="button" data-n="0" aria-pressed="true">1Y</button>
+    </div>
+    <div class="shade-key">Background shading = regime:
+      <span><i class="sw" style="background:color-mix(in srgb,var(--good) 22%,var(--surface))"></i>Bullish</span>
+      <span><i class="sw" style="background:color-mix(in srgb,var(--warn) 30%,var(--surface))"></i>Choppy</span>
+      <span><i class="sw" style="background:color-mix(in srgb,var(--crit) 22%,var(--surface))"></i>Bear / risk-off</span>
+    </div>
+  </div>
+
+  <div id="panels"></div>
+
+  <div class="grid2">
+    <section class="panel">
+      <div class="panel-head"><div><h2>Sector momentum</h2>
+        <div class="desc">Stocks up ≥25% in 65 days, by sector (today)</div></div></div>
+      <div class="chart" id="sector-chart"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div><h2>Top 20 momentum leaders</h2>
+        <div class="desc">≥25% in 65d · RS ≥90 · volume ≥1.0× its 50-day average · click a column to sort</div></div></div>
+      <table id="top20"></table>
+      <div class="foot">★ = at a new 52-week high · <span class="badge">−15%</span> flag = more than 15% below its 52-week high</div>
+    </section>
+  </div>
+
+  <details>
+    <summary>Show the daily data as a table</summary>
+    <div class="panel"><div class="tbl-scroll"><table id="history"></table></div></div>
+  </details>
+  <p class="foot">Updated automatically after each US trading day. Universe: US stocks over $2B market cap.</p>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+(async () => {
+let DATA;
+try {
+  DATA = await (await fetch('data.json', { cache: 'no-cache' })).json();
+} catch (e) {
+  document.getElementById('banner').textContent = 'Could not load data.json — try reloading the page.';
+  return;
+}
+// ── Settings: written into data.json by the pipeline (defaults below) ──
+const CFG = Object.assign({
+  BULL_RATIO: 1.5, BEAR_RATIO: 1.0,
+  MA50_BULL: 55, MA50_BEAR: 40,
+  CASCADE_65: 1.5, CASCADE_13: 0.7,
+  LEADERS_RS: 90, COHORT_DAYS: 20, OFF_HI: -15,
+  TH21: 15, TH13: 15, CONFIRM_DAYS: 3,
+  SECTOR_MOD: 15, SECTOR_STRONG: 40,
+}, DATA.config || {});
+
+const ALL = DATA.breadth.map(r => ({ ...r, d: new Date(r.date + 'T00:00:00') }));
+const LAST = ALL[ALL.length - 1];
+
+const REG = {
+  'BULLISH':       { label: 'Bullish — risk on',  icon: '▲', v: '--good' },
+  'CHOPPY':        { label: 'Choppy / selective', icon: '◆', v: '--warn' },
+  'BEAR/RISK-OFF': { label: 'Bear / risk-off',    icon: '▼', v: '--crit' },
+};
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmtInt = v => v == null ? '—' : Math.round(v).toLocaleString('en-US');
+const fmtSigned = v => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v)).toLocaleString('en-US');
+const fmtPct = v => v == null ? '—' : v.toFixed(1) + '%';
+const fmtX = v => v == null ? '—' : v.toFixed(2) + '×';
+const fmtDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function runLength(key) {
+  let n = 0;
+  for (let i = ALL.length - 1; i >= 0 && ALL[i][key] === LAST[key]; i--) n++;
+  return n;
+}
+function ratioState(r) {
+  if (r >= CFG.BULL_RATIO) return { t: 'Bullish', v: '--good', i: '▲' };
+  if (r <= CFG.BEAR_RATIO) return { t: 'Bearish', v: '--crit', i: '▼' };
+  return { t: 'Neutral', v: '--warn', i: '◆' };
+}
+
+// ── Banner + KPIs ────────────────────────────────────────────
+function renderHeader() {
+  document.getElementById('asof').textContent = 'Data as of ' + fmtDate(LAST.d);
+  document.getElementById('universe').textContent = fmtInt(LAST.n_stocks) + ' stocks';
+
+  const reg = REG[LAST.regime];
+  const days = runLength('regime');
+  const pending = LAST.regime_raw !== LAST.regime;
+  const cascade = LAST.ratio_65d >= CFG.CASCADE_65 && LAST.ratio_13d <= CFG.CASCADE_13;
+  const b = document.getElementById('banner');
+  b.style.setProperty('--rc', `var(${reg.v})`);
+  let flags = '';
+  if (pending) flags += `<span class="flag pending"><span class="i">⏳</span>Pending change → ${esc(REG[LAST.regime_raw].label)} (${runLength('regime_raw')}/${CFG.CONFIRM_DAYS} days)</span>`;
+  if (cascade) flags += `<span class="flag warn"><span class="i">⚠</span>Cascade: quarter strong, 2-week fading</span>`;
+  if (!flags) flags = `<span class="flag"><span class="i" style="color:var(--good)">✓</span>No cascade warning</span>`;
+  b.innerHTML = `
+    <div class="regime"><span class="icon" aria-hidden="true">${reg.icon}</span>${esc(reg.label)}</div>
+    <div class="days">${days} trading day${days === 1 ? '' : 's'} in this regime</div>
+    <div class="flags">${flags}</div>`;
+
+  const st = r => { const s = ratioState(r); return `<span class="dot" style="background:var(${s.v})"></span>${s.t}`; };
+  const k = [
+    { l: 'Quarter ratio (65d)', v: fmtX(LAST.ratio_65d), s: st(LAST.ratio_65d) + ` · ▲${fmtInt(LAST.count_65d)} ▼${fmtInt(LAST.count_dn65)}` },
+    { l: 'Month ratio (21d)',   v: fmtX(LAST.ratio_21d), s: st(LAST.ratio_21d) + ` · ▲${fmtInt(LAST.count_21d)} ▼${fmtInt(LAST.count_dn21)}` },
+    { l: '2-week ratio (13d)',  v: fmtX(LAST.ratio_13d), s: st(LAST.ratio_13d) + ` · ▲${fmtInt(LAST.count_13d)} ▼${fmtInt(LAST.count_dn13)}` },
+    { l: '% above MA50',  v: fmtPct(LAST.pct_ma50),  s: `bull &gt;${CFG.MA50_BULL}% · bear &lt;${CFG.MA50_BEAR}%` },
+    { l: '% above MA200', v: fmtPct(LAST.pct_ma200), s: 'long-term trend' },
+    { l: 'Net new highs', v: fmtSigned(LAST.net_highs), s: `10-day avg ${fmtSigned(LAST.net_highs_ma)}` },
+    { l: 'Leaders under pressure', v: fmtPct(LAST.ldr_pct_pressure), s: `of ${fmtInt(LAST.leaders_total)} leaders` },
+    { l: 'Momentum pool', v: fmtInt(LAST.momentum_pool), s: '≥25% in 65d and RS ≥90' },
+  ];
+  document.getElementById('kpis').innerHTML = k.map(x =>
+    `<div class="kpi"><div class="lbl">${x.l}</div><div class="val">${x.v}</div><div class="sub">${x.s}</div></div>`).join('');
+}
+
+// ── Time-series panels ──────────────────────────────────────
+const PANELS = [
+  { id: 'p65', title: 'Quarter: stocks up or down 25%+ in 65 trading days', desc: 'Main regime signal. Ratio = up ÷ down.',
+    ratio: 'ratio_65d', ratioLbl: 'Quarter ratio',
+    series: [ { key: 'count_65d', label: 'Up ≥25%', type: 'area', c: '--up' },
+              { key: 'count_dn65', label: 'Down ≥25%', type: 'area', c: '--down' } ], fmt: fmtInt, zero: true },
+  { id: 'p21', title: `Month: stocks up or down ${CFG.TH21}%+ in 21 trading days`, desc: 'Should confirm the quarter direction.',
+    ratio: 'ratio_21d', ratioLbl: 'Month ratio',
+    series: [ { key: 'count_21d', label: `Up ≥${CFG.TH21}%`, type: 'area', c: '--up' },
+              { key: 'count_dn21', label: `Down ≥${CFG.TH21}%`, type: 'area', c: '--down' } ], fmt: fmtInt, zero: true },
+  { id: 'p13', title: `2 weeks: stocks up or down ${CFG.TH13}%+ in 13 trading days`, desc: 'Fastest signal. Fading here while the quarter is strong = cascade warning.',
+    ratio: 'ratio_13d', ratioLbl: '2-week ratio',
+    series: [ { key: 'count_13d', label: `Up ≥${CFG.TH13}%`, type: 'area', c: '--up' },
+              { key: 'count_dn13', label: `Down ≥${CFG.TH13}%`, type: 'area', c: '--down' } ], fmt: fmtInt, zero: true },
+  { id: 'pma', title: 'Moving-average participation', desc: 'Share of the universe trading above its 50-day and 200-day averages.',
+    series: [ { key: 'pct_ma50', label: '% above MA50', type: 'line', c: '--s1' },
+              { key: 'pct_ma200', label: '% above MA200', type: 'line', c: '--s2', dash: true } ],
+    refs: [ { y: CFG.MA50_BULL, label: `Bull ${CFG.MA50_BULL}%` }, { y: CFG.MA50_BEAR, label: `Bear ${CFG.MA50_BEAR}%` } ],
+    fmt: fmtPct, yMin: 0, yMax: 100 },
+  { id: 'pnh', title: 'Net new highs', desc: 'New 52-week highs minus new 52-week lows.',
+    series: [ { key: 'net_highs', label: 'Daily (up / down bars)', type: 'bar', c: '--up', cNeg: '--down' },
+              { key: 'net_highs_ma', label: '10-day average', type: 'line', c: '--text-primary' } ],
+    refs: [ { y: 0 } ], fmt: fmtSigned, zero: true },
+  { id: 'pld', title: () => `Leaders health (RS ≥${CFG.LEADERS_RS} at any point in last ${CFG.COHORT_DAYS} days, n = ${fmtInt(LAST.leaders_total)})`,
+    desc: `Under pressure = below MA50 or more than ${Math.abs(CFG.OFF_HI)}% off the 52-week high.`,
+    series: [ { key: 'ldr_pct_pressure', label: '% under pressure', type: 'area', c: '--down', noEnd: true },
+              { key: 'ldr_pct_pressure_ma', label: 'Pressure, 10-day avg', type: 'line', c: '--text-primary' },
+              { key: 'ldr_pct_abv50', label: '% above MA50', type: 'line', c: '--s1', dash: true } ],
+    refs: [ { y: 50 } ], fmt: fmtPct, yMin: 0, yMax: 100 },
+  { id: 'ppool', title: 'Momentum pool size', desc: 'Stocks eligible for the Top 20: up ≥25% in 65 days and RS ≥90.',
+    series: [ { key: 'momentum_pool', label: 'Stocks in pool', type: 'area', c: '--s1' } ], fmt: fmtInt, zero: true },
+];
+
+let VIS = ALL;
+const STATE = {};
+
+function niceTicks(lo, hi, count) {
+  if (hi - lo < 1e-9) hi = lo + 1;
+  const raw = (hi - lo) / count, mag = 10 ** Math.floor(Math.log10(raw)), e = raw / mag;
+  const step = (e >= 7.5 ? 10 : e >= 3.5 ? 5 : e >= 1.5 ? 2 : 1) * mag;
+  const out = [];
+  for (let v = Math.floor(lo / step) * step; v <= Math.ceil(hi / step) * step + step / 2; v += step) out.push(+v.toFixed(8));
+  return out;
+}
+
+function buildPanels() {
+  const host = document.getElementById('panels');
+  host.innerHTML = PANELS.map(p => {
+    const multi = p.series.length > 1;
+    const lg = multi ? `<div class="legend">${p.series.map(s =>
+      s.type === 'line'
+        ? `<span><i class="ln${s.dash ? ' dash' : ''}" style="border-color:var(${s.c})"></i>${s.label}</span>`
+        : s.type === 'bar'
+          ? `<span><i class="ar" style="background:linear-gradient(90deg,var(${s.c}) 50%,var(${s.cNeg}) 50%)"></i>${s.label}</span>`
+          : `<span><i class="ar" style="background:color-mix(in srgb,var(${s.c}) 35%,var(--surface));border:1.5px solid var(${s.c})"></i>${s.label}</span>`
+    ).join('')}</div>` : '';
+    return `<section class="panel" id="${p.id}">
+      <div class="panel-head"><div><h2>${typeof p.title === 'function' ? p.title() : p.title}</h2><div class="desc">${p.desc}</div></div>
+      <div class="signal" id="${p.id}-sig"></div></div>${lg}
+      <div class="chart" id="${p.id}-chart"></div></section>`;
+  }).join('');
+}
+
+function renderPanel(p) {
+  const el = document.getElementById(p.id + '-chart');
+  const W = el.clientWidth, H = 190;
+  const m = { t: 10, r: 70, b: 26, l: 46 };
+  const rows = VIS, n = rows.length;
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const step = n > 1 ? iw / (n - 1) : iw;
+  const x = i => m.l + (n > 1 ? i * step : iw / 2);
+
+  let lo = Infinity, hi = -Infinity;
+  for (const s of p.series) for (const r of rows) { const v = r[s.key]; if (v == null) continue; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  for (const rf of p.refs || []) { lo = Math.min(lo, rf.y); hi = Math.max(hi, rf.y); }
+  if (p.zero) lo = Math.min(lo, 0);
+  if (p.yMin != null) lo = p.yMin;
+  if (p.yMax != null) hi = p.yMax;
+  const ticks = niceTicks(lo, hi, 4);
+  lo = ticks[0]; hi = ticks[ticks.length - 1];
+  const y = v => m.t + (hi - v) / (hi - lo) * ih;
+  const base = y(Math.max(lo, Math.min(0, hi)));
+
+  let g = '';
+  // regime shading
+  let s0 = 0;
+  for (let i = 1; i <= n; i++) {
+    if (i === n || rows[i].regime !== rows[s0].regime) {
+      const reg = REG[rows[s0].regime];
+      const x0 = Math.max(m.l, x(s0) - step / 2), x1 = Math.min(m.l + iw, x(i - 1) + step / 2);
+      const op = rows[s0].regime === 'BULLISH' ? 0.08 : rows[s0].regime === 'CHOPPY' ? 0.14 : 0.10;
+      g += `<rect x="${x0}" y="${m.t}" width="${Math.max(0, x1 - x0)}" height="${ih}" fill="var(${reg.v})" fill-opacity="${op}"/>`;
+      s0 = i;
+    }
+  }
+  // grid + y labels
+  for (const t of ticks) {
+    g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)" stroke-width="1"/>`;
+    g += `<text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${p.fmt === fmtPct ? t + '%' : p.fmt === fmtSigned ? fmtSigned(t) : fmtInt(t)}</text>`;
+  }
+  // x ticks: first trading day of each month
+  const every = n > 150 ? 2 : 1;
+  let mc = 0;
+  for (let i = 1; i < n; i++) {
+    if (rows[i].d.getMonth() !== rows[i - 1].d.getMonth()) {
+      if (mc++ % every) continue;
+      const d = rows[i].d;
+      const lbl = d.toLocaleDateString('en-US', { month: 'short' }) + (d.getMonth() === 0 || mc === 1 ? ' ' + d.getFullYear() : '');
+      g += `<line x1="${x(i)}" x2="${x(i)}" y1="${m.t + ih}" y2="${m.t + ih + 4}" stroke="var(--axis)"/>`;
+      g += `<text x="${x(i)}" y="${m.t + ih + 17}" text-anchor="middle">${lbl}</text>`;
+    }
+  }
+  // reference lines
+  for (const rf of p.refs || []) {
+    g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(rf.y)}" y2="${y(rf.y)}" stroke="var(--axis)" stroke-width="1" stroke-dasharray="${rf.label ? '4 3' : ''}"/>`;
+    if (rf.label) g += `<text x="${m.l + 4}" y="${y(rf.y) - 4}" style="paint-order:stroke;stroke:var(--surface);stroke-width:4px">${rf.label}</text>`;
+  }
+  // series
+  const ends = [];
+  for (const s of p.series) {
+    if (s.type === 'bar') {
+      const bw = Math.max(1, Math.min(10, step - 1.5));
+      for (let i = 0; i < n; i++) {
+        const v = rows[i][s.key]; if (v == null) continue;
+        const yy = y(v), top = Math.min(yy, base), h = Math.max(1, Math.abs(yy - base));
+        g += `<rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${h}" fill="var(${v >= 0 ? s.c : s.cNeg})" fill-opacity=".55"/>`;
+      }
+    } else {
+      let d = '', pts = [];
+      for (let i = 0; i < n; i++) {
+        const v = rows[i][s.key];
+        if (v == null) { if (pts.length) { d += 'M' + pts.join('L'); pts = []; } continue; }
+        pts.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+      }
+      if (pts.length) d += 'M' + pts.join('L');
+      if (s.type === 'area' && d) {
+        const first = rows.findIndex(r => r[s.key] != null);
+        let last = n - 1; while (last > 0 && rows[last][s.key] == null) last--;
+        g += `<path d="${d}L${x(last)},${base}L${x(first)},${base}Z" fill="var(${s.c})" fill-opacity=".16"/>`;
+      }
+      g += `<path d="${d}" fill="none" stroke="var(${s.c})" stroke-width="${s.type === 'area' ? 1.5 : 2}" ${s.dash ? 'stroke-dasharray="5 4"' : ''} stroke-linejoin="round"/>`;
+    }
+    const lv = rows[n - 1][s.key];
+    if (lv != null && !s.noEnd) ends.push({ y: y(lv), v: lv, c: s.type === 'bar' ? (lv >= 0 ? s.c : s.cNeg) : s.c });
+  }
+  // end labels with collision avoidance
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].ly = (ends[i - 1].ly ?? ends[i - 1].y) + 14;
+  for (const e of ends) {
+    const ly = e.ly ?? e.y;
+    g += `<circle cx="${x(n - 1)}" cy="${e.y}" r="4" fill="var(${e.c})" stroke="var(--surface)" stroke-width="2"/>`;
+    g += `<text class="end" x="${x(n - 1) + 9}" y="${ly + 4}">${p.fmt(e.v)}</text>`;
+  }
+  // hover layer
+  g += `<line class="xh" x1="0" x2="0" y1="${m.t}" y2="${m.t + ih}" stroke="var(--text-secondary)" stroke-width="1" visibility="hidden"/>`;
+  g += `<g class="hd"></g>`;
+  g += `<rect class="hit" x="${m.l - step / 2}" y="0" width="${iw + step}" height="${H}" fill="transparent"/>`;
+
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(typeof p.title === 'function' ? p.title() : p.title)}">${g}</svg>`;
+  STATE[p.id] = { p, x, y, step, m, iw, el };
+
+  const hit = el.querySelector('.hit');
+  hit.addEventListener('pointermove', ev => {
+    const r = el.getBoundingClientRect();
+    const i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - r.left - m.l) / step)));
+    hoverAll(i, p.id, ev);
+  });
+  hit.addEventListener('pointerleave', clearHover);
+
+  if (p.ratio) {
+    const v = LAST[p.ratio], st = ratioState(v);
+    document.getElementById(p.id + '-sig').innerHTML =
+      `<span class="dot" style="background:var(${st.v})"></span>${p.ratioLbl}: ${fmtX(v)} <span style="color:var(--text-secondary);font-weight:400">${st.t}</span>`;
+  }
+}
+
+const tip = document.getElementById('tip');
+function hoverAll(i, srcId, ev) {
+  const row = VIS[i];
+  for (const id in STATE) {
+    const S = STATE[id];
+    const xh = S.el.querySelector('.xh'), hd = S.el.querySelector('.hd');
+    if (!xh) continue;
+    xh.setAttribute('x1', S.x(i)); xh.setAttribute('x2', S.x(i)); xh.setAttribute('visibility', 'visible');
+    hd.innerHTML = S.p.series.filter(s => s.type !== 'bar' && row[s.key] != null).map(s =>
+      `<circle cx="${S.x(i)}" cy="${S.y(row[s.key])}" r="4" fill="var(${s.c})" stroke="var(--surface)" stroke-width="2"/>`).join('');
+  }
+  const p = STATE[srcId].p;
+  const reg = REG[row.regime];
+  let h = `<div class="d">${fmtDate(row.d)}</div>`;
+  for (const s of p.series) {
+    const v = row[s.key];
+    const c = s.type === 'bar' ? (v >= 0 ? s.c : s.cNeg) : s.c;
+    h += `<div class="r"><span class="k"><span class="dot" style="background:var(${c})"></span>${s.label}</span><b>${p.fmt(v)}</b></div>`;
+  }
+  if (p.ratio) h += `<div class="r"><span class="k">${p.ratioLbl}</span><b>${fmtX(row[p.ratio])}</b></div>`;
+  h += `<div class="reg">${reg.icon} ${reg.label}${row.regime_raw !== row.regime ? ' (raw: ' + REG[row.regime_raw].label + ')' : ''}</div>`;
+  tip.innerHTML = h;
+  tip.style.display = 'block';
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let lx = ev.clientX + 16, ly = ev.clientY - th - 10;
+  if (lx + tw > window.innerWidth - 8) lx = ev.clientX - tw - 16;
+  if (ly < 8) ly = ev.clientY + 16;
+  tip.style.left = lx + 'px'; tip.style.top = ly + 'px';
+}
+function clearHover() {
+  tip.style.display = 'none';
+  for (const id in STATE) {
+    const xh = STATE[id].el.querySelector('.xh'); if (xh) xh.setAttribute('visibility', 'hidden');
+    const hd = STATE[id].el.querySelector('.hd'); if (hd) hd.innerHTML = '';
+  }
+}
+
+// ── Sector bars ─────────────────────────────────────────────
+function renderSectors() {
+  const el = document.getElementById('sector-chart');
+  const rows = [...DATA.sectors].sort((a, b) => b.count - a.count);
+  const W = el.clientWidth, rh = 26, m = { t: 22, r: 36, b: 8, l: 150 };
+  const H = m.t + rows.length * rh + m.b, iw = W - m.l - m.r;
+  const max = Math.max(CFG.SECTOR_STRONG, ...rows.map(r => r.count)) * 1.05;
+  const x = v => m.l + v / max * iw;
+  let g = '';
+  for (const [v, lbl] of [[CFG.SECTOR_MOD, 'Moderate ' + CFG.SECTOR_MOD], [CFG.SECTOR_STRONG, 'Strong ' + CFG.SECTOR_STRONG]]) {
+    g += `<line x1="${x(v)}" x2="${x(v)}" y1="${m.t - 4}" y2="${H - m.b}" stroke="var(--axis)" stroke-dasharray="4 3"/>`;
+    g += `<text x="${x(v)}" y="${m.t - 8}" text-anchor="middle">${lbl}</text>`;
+  }
+  rows.forEach((r, i) => {
+    const yy = m.t + i * rh + 4, bh = rh - 9, w = Math.max(2, x(r.count) - m.l);
+    g += `<text x="${m.l - 8}" y="${yy + bh / 2 + 4}" text-anchor="end" style="fill:var(--text-primary)">${esc(r.sector)}</text>`;
+    g += `<path d="M${m.l},${yy} h${w - 4} a4,4 0 0 1 4,4 v${bh - 8} a4,4 0 0 1 -4,4 h${-(w - 4)} Z" fill="var(--s1)"><title>${esc(r.sector)}: ${r.count} stocks</title></path>`;
+    g += `<text class="end" x="${m.l + w + 6}" y="${yy + bh / 2 + 4}">${r.count}</text>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Stocks up 25% or more in 65 days by sector">${g}</svg>`;
+}
+
+// ── Tables ──────────────────────────────────────────────────
+const TOP_COLS = [
+  { k: '_rank', l: '#', f: r => r._rank, cls: 'muted' },
+  { k: 'ticker', l: 'Ticker', f: r => esc(r.ticker) + (r.new_high ? ' <span class="star" title="New 52-week high">★</span>' : ''), cls: 'tk' },
+  { k: 'sector', l: 'Sector', f: r => esc(r.sector ?? '—'), cls: 'muted' },
+  { k: 'ret_65d', l: '65d', f: r => sp(r.ret_65d) },
+  { k: 'ret_21d', l: '21d', f: r => sp(r.ret_21d) },
+  { k: 'ret_13d', l: '13d', f: r => sp(r.ret_13d) },
+  { k: 'rs_rating', l: 'RS', f: r => r.rs_rating == null ? '—' : Math.round(r.rs_rating) },
+  { k: 'vol_ratio', l: 'Vol ×', f: r => r.vol_ratio == null ? '—' : r.vol_ratio.toFixed(1) + '×' },
+  { k: 'pct_off_high', l: 'Off high', f: r => r.pct_off_high == null ? '—'
+      : (r.pct_off_high === 0 ? '0.0%' : '−' + Math.abs(r.pct_off_high).toFixed(1) + '%') + (r.pct_off_high <= CFG.OFF_HI ? '<span class="badge">−15%</span>' : '') },
+];
+function sp(v) { if (v == null) return '—'; v = Math.round(v * 10) / 10; if (v === 0) v = 0; const s = (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1) + '%'; return v < 0 ? `<span class="neg">${s}</span>` : s; }
+
+let topSort = { k: '_rank', dir: 1 };
+function renderTop20() {
+  const rows = DATA.top20.map((r, i) => ({ ...r, _rank: i + 1 }));
+  rows.sort((a, b) => {
+    const A = a[topSort.k], B = b[topSort.k];
+    if (typeof A === 'string') return topSort.dir * A.localeCompare(B);
+    return topSort.dir * ((A ?? -1e9) - (B ?? -1e9));
+  });
+  const t = document.getElementById('top20');
+  t.innerHTML = `<thead><tr>${TOP_COLS.map(c => `<th data-k="${c.k}" ${topSort.k === c.k ? `aria-sort="${topSort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${c.l}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(r => `<tr>${TOP_COLS.map(c => `<td class="${c.cls || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  t.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
+    const k = th.dataset.k;
+    topSort = topSort.k === k ? { k, dir: -topSort.dir } : { k, dir: (k === '_rank' || k === 'ticker' || k === 'sector') ? 1 : -1 };
+    renderTop20();
+  }));
+}
+
+function renderHistory() {
+  const cols = [
+    ['Date', r => r.date], ['Regime', r => REG[r.regime].label],
+    ['Qtr ratio', r => fmtX(r.ratio_65d)], ['Month ratio', r => fmtX(r.ratio_21d)], ['2-wk ratio', r => fmtX(r.ratio_13d)],
+    ['% > MA50', r => fmtPct(r.pct_ma50)], ['% > MA200', r => fmtPct(r.pct_ma200)],
+    ['Net highs', r => fmtSigned(r.net_highs)], ['Leaders pressure', r => fmtPct(r.ldr_pct_pressure)], ['Pool', r => fmtInt(r.momentum_pool)],
+  ];
+  document.getElementById('history').innerHTML =
+    `<thead><tr>${cols.map(c => `<th style="cursor:default">${c[0]}</th>`).join('')}</tr></thead>
+     <tbody>${[...ALL].reverse().map(r => `<tr>${cols.map((c, j) => `<td${j < 2 ? ' style="text-align:left"' : ''}>${c[1](r)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+}
+
+// ── Wiring ──────────────────────────────────────────────────
+function renderCharts() { PANELS.forEach(renderPanel); renderSectors(); }
+
+document.querySelectorAll('#range button').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('#range button').forEach(b => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
+  const k = +btn.dataset.n;
+  VIS = k ? ALL.slice(-k) : ALL;
+  clearHover(); renderCharts();
+}));
+try { const t = localStorage.getItem('mbd-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('mbd-theme', root.dataset.theme); } catch (e) {}
+});
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(renderCharts, 120); });
+
+renderHeader();
+buildPanels();
+renderCharts();
+renderTop20();
+renderHistory();
+})();
+</script>
+</body>
+</html>

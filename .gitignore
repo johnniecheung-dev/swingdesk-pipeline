@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+# generated each run and deployed straight to GitHub Pages (not committed, so the repo stays small)
+docs/data.json
+docs/watchlist_data.js
+docs/.tmp-*
+# never commit keys
+*.json.key
+gcp-key*.json
+service-account*.json

@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momentum Watchlist</title>
+<meta name="claude:search" content="A momentum stock watchlist for swing traders. A sortable, filterable list of high-RS stocks with today's setup signals (Launch Pad, EMA Pullback Reclaim, Bull Flag, Pocket Pivot) sits beside an interactive stock chart with candles, EMAs, a chandelier stop, RS line, ATR extension, RSI and distance from moving averages. Similar to a stock screener with a chart viewer.">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9; --surface: #ffffff; --border: #e3e5e8; --grid: #ececec; --axis: #c9c9c9;
+  --text-primary: #191919; --text-secondary: #666666;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --up: #257de0; --down: #ec4647;
+  --warn: #fbb315;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #111111; --surface: #191919; --border: #2c2c2c; --grid: #262626; --axis: #444444;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --up: #338ced; --down: #eb6263;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111; --surface: #191919; --border: #2c2c2c; --grid: #262626; --axis: #444444;
+  --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+  --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  --up: #338ced; --down: #eb6263;
+}
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0; background: var(--bg); color: var(--text-primary);
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums; overflow-x: clip;
+}
+.wrap { max-width: 1440px; margin: 0 auto; padding: 16px 20px 48px; }
+nav.pages { display: flex; gap: 4px; margin-bottom: 12px; }
+nav.pages a { text-decoration: none; color: var(--text-secondary); padding: 5px 12px; border-radius: 8px; font-size: 13px; border: 1px solid transparent; }
+nav.pages a[aria-current="page"] { color: var(--text-primary); background: var(--surface); border-color: var(--border); font-weight: 600; }
+header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+header.top h1 { font-size: 20px; margin: 0; }
+header.top .meta { color: var(--text-secondary); font-size: 13px; }
+button.theme { background: none; border: 1px solid var(--border); color: var(--text-secondary); border-radius: 6px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12px; margin-left: 10px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.tile:hover { border-color: var(--axis); }
+.tile[aria-pressed="true"] { border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--text-primary); }
+.tile .lbl { color: var(--text-secondary); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.tile .val { font-size: 22px; font-weight: 700; }
+.tile .sub { color: var(--text-secondary); font-size: 11.5px; }
+
+.layout { display: grid; grid-template-columns: var(--listw, 440px) 12px minmax(0, 1fr); align-items: start; }
+.split { align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
+.split::after { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 2px; background: var(--border); }
+.split:hover::after, .split:focus-visible::after, .split.drag::after { background: var(--s1); }
+.split .grip { position: sticky; top: 45vh; display: block; margin-left: 1px; width: 10px; height: 34px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border); z-index: 1; }
+body.dragging { cursor: col-resize; user-select: none; }
+@media (max-width: 1100px) { .layout { grid-template-columns: 1fr; gap: 12px; } .split { display: none; } .listbox { position: static !important; max-height: 460px !important; } }
+.listbox { container-type: inline-size; }
+@container (max-width: 470px) { .c-ind { display: none; } }
+@container (max-width: 330px) { .c-recent { display: none; } }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.listbox { position: sticky; top: 12px; max-height: calc(100vh - 24px); display: flex; flex-direction: column; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px; border-bottom: 1px solid var(--border); }
+.filters input, .filters select { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); }
+.filters input { flex: 1 1 120px; }
+.filters .count { color: var(--text-secondary); font-size: 12px; align-self: center; margin-left: auto; }
+.tbl { overflow: auto; flex: 1; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { padding: 6px 7px; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child, th.l, td.l { text-align: left; }
+thead th { position: sticky; top: 0; background: var(--surface); color: var(--text-secondary); font-weight: 600; border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; z-index: 1; }
+thead th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
+thead th[aria-sort="descending"]::after { content: " ▼"; font-size: 9px; }
+tbody tr { cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+tbody tr:hover { background: color-mix(in srgb, var(--s1) 7%, transparent); }
+tbody tr[aria-selected="true"] { background: color-mix(in srgb, var(--s1) 15%, transparent); }
+td.tk { font-weight: 700; }
+td.muted, .muted { color: var(--text-secondary); }
+.pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; margin-right: 2px; line-height: 17px; }
+.pill i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.pill.faint { font-weight: 400; color: var(--text-secondary); }
+.soon { font-weight: 700; }
+.soon::before { content: "⚑ "; color: var(--warn); }
+
+.chartcard { padding: 14px 16px 10px; }
+.stock-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
+.stock-head h2 { margin: 0; font-size: 24px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.stock-head h2 .px { font-size: 18px; font-weight: 600; }
+.stock-head h2 .chg { font-size: 14px; font-weight: 600; }
+.stock-head .desc { color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
+.nav-btns { display: flex; gap: 6px; }
+.nav-btns button, .seg button { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; }
+.seg button:first-child { border-radius: 7px 0 0 7px; }
+.seg button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
+.seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--s1) 14%, var(--surface)); font-weight: 600; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 6px; margin: 12px 0 8px; }
+.stat { border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; }
+.stat .k { color: var(--text-secondary); font-size: 11px; }
+.stat .v { font-size: 15px; font-weight: 700; }
+.stat .s { color: var(--text-secondary); font-size: 11px; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-secondary); margin: 6px 0 2px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend .ln { width: 16px; border-top: 2px solid; display: inline-block; }
+.legend .ln.dash { border-top-style: dashed; }
+.legend .bx { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.tv { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-top: 6px; }
+.pane { position: relative; padding: 0 8px; }
+.pane + .pane { border-top: 1px solid var(--border); }
+.pane .ptitle { position: absolute; top: 5px; left: 10px; right: 10px; pointer-events: none; z-index: 1; }
+.ptitle { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); margin: 0; display: flex; justify-content: space-between; gap: 8px; }
+.ptitle b { color: var(--text-primary); }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { font-size: 10.5px; fill: var(--text-secondary); }
+.chart text.end { font-weight: 600; fill: var(--text-primary); }
+.chart text.sig { font-size: 10px; font-weight: 800; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+
+.sectors { margin-top: 12px; padding: 14px 16px; }
+.sectors h2 { font-size: 15px; margin: 0 0 2px; }
+.sec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 28px; margin-top: 10px; }
+.brow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 26px; gap: 8px; align-items: center; font-size: 12.5px; padding: 2px 0; }
+.brow.sec { font-weight: 700; margin-top: 6px; }
+.brow.ind { color: var(--text-secondary); padding-left: 12px; }
+.brow .bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--s1); }
+.brow.ind .bar { background: color-mix(in srgb, var(--s1) 45%, var(--surface)); }
+.brow .n { text-align: right; }
+.foot { color: var(--text-secondary); font-size: 11.5px; margin-top: 10px; }
+#tip { position: fixed; pointer-events: none; z-index: 10; display: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.14); padding: 8px 10px; font-size: 12px; min-width: 200px; }
+#tip .d { font-weight: 700; margin-bottom: 4px; }
+#tip .r { display: flex; justify-content: space-between; gap: 16px; }
+#tip .r span:first-child { color: var(--text-secondary); display: inline-flex; align-items: center; gap: 5px; }
+#tip hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="pages"><a href="index.html">Market breadth</a><a href="watchlist.html" aria-current="page">Watchlist</a></nav>
+  <header class="top">
+    <h1 id="title">Watchlist</h1>
+    <div class="meta"><span id="criteria"></span>
+      <button class="theme" id="themeBtn" type="button">Light / dark</button></div>
+  </header>
+
+  <section class="tiles" id="tiles"></section>
+
+  <div class="layout" id="layout">
+    <section class="card listbox">
+      <div class="filters">
+        <input id="q" type="search" placeholder="Search ticker, industry, theme" aria-label="Search">
+        <select id="sector" aria-label="Sector"></select>
+        <span class="count" id="count"></span>
+      </div>
+      <div class="tbl"><table id="list"></table></div>
+    </section>
+    <div class="split" id="split" role="separator" aria-orientation="vertical" aria-label="Drag to resize the stock list" tabindex="0" title="Drag to resize · double-click to toggle narrow / wide"><span class="grip"></span></div>
+
+    <section class="card chartcard" id="chartcard">
+      <div class="stock-head">
+        <div><h2 id="sh"></h2><div class="desc" id="sdesc"></div></div>
+        <div class="nav-btns">
+          <div class="seg" id="range" role="group" aria-label="Chart range">
+            <button type="button" data-n="63">3M</button><button type="button" data-n="0" aria-pressed="true">6M</button>
+          </div>
+          <button type="button" id="prev" title="Previous (↑ or k)">↑ Prev</button>
+          <button type="button" id="next" title="Next (↓ or j)">Next ↓</button>
+        </div>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="legend" id="legend"></div>
+      <div id="panels"></div>
+    </section>
+  </div>
+
+  <section class="card sectors">
+    <h2>Sector and industry breakdown</h2>
+    <div class="muted" style="font-size:12.5px">Qualified stocks by sector, then industry</div>
+    <div class="sec-grid" id="sectors"></div>
+  </section>
+  <p class="foot" id="foot"></p>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script src="watchlist_data.js"></script>
+<script>
+{
+const WL = window.WL;
+const SIG = {
+  LP:  { name: 'Launch Pad',          v: '--s6', key: 'lp'  },
+  EPR: { name: 'EMA Pullback Reclaim', v: '--s4', key: 'epr' },
+  BF:  { name: 'Bull Flag',           v: '--s5', key: 'bf'  },
+  PP:  { name: 'Pocket Pivot',        v: '--s3', key: 'pp'  },
+};
+const ASOF = new Date(WL.asof + 'T00:00:00');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const f1 = v => v == null ? '—' : v.toFixed(1);
+const f2 = v => v == null ? '—' : v.toFixed(2);
+const sgn = (v, d = 1, suf = '%') => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d) + suf;
+const px = v => v == null ? '—' : v >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(2);
+const vol = v => v == null ? '—' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'K' : String(v);
+const fmtDate = s => new Date(s + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const sigs = s => (s || '').split('+').filter(Boolean);
+const pills = (list, faint) => list.map(k => `<span class="pill${faint ? ' faint' : ''}" title="${SIG[k]?.name || k}"><i style="background:var(${SIG[k]?.v || '--axis'})"></i>${k}</span>`).join('');
+const daysTo = s => s ? Math.round((new Date(s + 'T00:00:00') - ASOF) / 864e5) : null;
+
+const ROWS = WL.rows.map(r => ({ ...r, today: sigs(r.Signal_today), recent: sigs(r.Signal), eDays: daysTo(r.Earnings) }));
+const BY = Object.fromEntries(ROWS.map(r => [r.Ticker, r]));
+
+// ── header + tiles ────────────────────────────────────────
+document.getElementById('title').textContent = 'Watchlist — ' + fmtDate(WL.asof);
+document.getElementById('criteria').textContent =
+  `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}`;
+
+let filt = { sig: null, q: '', sector: '' };
+function renderTiles() {
+  const today = ROWS.filter(r => r.today.length).length;
+  const tiles = [{ k: 'TODAY', lbl: 'Signals today', val: today, sub: `of ${ROWS.length} stocks` }]
+    .concat(Object.entries(SIG).map(([k, s]) => ({
+      k, lbl: `<i class="pill" style="border:0;padding:0"><i style="background:var(${s.v})"></i></i>${s.name}`,
+      val: ROWS.filter(r => r.today.includes(k)).length,
+      sub: `${ROWS.filter(r => r.recent.includes(k)).length} in last 5 days`,
+    })));
+  document.getElementById('tiles').innerHTML = tiles.map(t =>
+    `<button class="tile" type="button" data-k="${t.k}" aria-pressed="${filt.sig === t.k}">
+       <div class="lbl">${t.lbl}</div><div class="val">${t.val}</div><div class="sub">${t.sub}</div></button>`).join('');
+  document.querySelectorAll('.tile').forEach(b => b.addEventListener('click', () => {
+    filt.sig = filt.sig === b.dataset.k ? null : b.dataset.k; renderTiles(); renderList();
+  }));
+}
+
+// ── list ──────────────────────────────────────────────────
+const COLS = [
+  { k: 'Ticker', l: 'Ticker', f: r => esc(r.Ticker), c: 'tk' },
+  { k: '_today', l: 'Today', f: r => pills(r.today), c: 'l', sv: r => r.today.length * 10 + r.recent.length },
+  { k: '_recent', l: 'Last 5d', f: r => pills(r.recent.filter(x => !r.today.includes(x)), true), c: 'l c-recent', sv: r => r.recent.length },
+  { k: 'RS', l: 'RS', f: r => f1(r.RS).replace('.0', '') },
+  { k: 'eDays', l: 'Earn.', f: r => r.Earnings ? `<span class="${r.eDays != null && r.eDays <= 7 ? 'soon' : ''}">${new Date(r.Earnings + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>` : '<span class="muted">—</span>', sv: r => r.eDays ?? 9999, t: 'Next earnings date' },
+  { k: 'Industry', l: 'Industry', f: r => esc(r.Industry), c: 'l muted c-ind' },
+];
+let sort = { k: '_today', dir: -1 };
+let VIEW = [];
+let SEL = null;
+
+const secSel = document.getElementById('sector');
+secSel.innerHTML = '<option value="">All sectors</option>' +
+  [...new Set(ROWS.map(r => r.Sector).filter(Boolean))].sort().map(s => `<option>${esc(s)}</option>`).join('');
+
+function renderList() {
+  const q = filt.q.toLowerCase();
+  VIEW = ROWS.filter(r =>
+    (!filt.sig || (filt.sig === 'TODAY' ? r.today.length : r.today.includes(filt.sig))) &&
+    (!filt.sector || r.Sector === filt.sector) &&
+    (!q || [r.Ticker, r.Industry, r.Specialty, r.Sector].join(' ').toLowerCase().includes(q)));
+  const col = COLS.find(c => c.k === sort.k);
+  const val = col.sv || (r => r[col.k]);
+  VIEW.sort((a, b) => {
+    const A = val(a), B = val(b);
+    const d = typeof A === 'string' ? A.localeCompare(B) : (A ?? -1e9) - (B ?? -1e9);
+    return sort.dir * d || b.RS - a.RS;
+  });
+  document.getElementById('count').textContent = `${VIEW.length} shown`;
+  const t = document.getElementById('list');
+  t.innerHTML = `<thead><tr>${COLS.map(c => `<th class="${c.c || ''}" data-k="${c.k}" ${c.t ? `title="${c.t}"` : ''} ${sort.k === c.k ? `aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${c.l}</th>`).join('')}</tr></thead>
+    <tbody>${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${COLS.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  t.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
+    const k = th.dataset.k;
+    sort = sort.k === k ? { k, dir: -sort.dir } : { k, dir: ['Ticker', 'Industry', 'eDays'].includes(k) ? 1 : -1 };
+    renderList();
+  }));
+  t.querySelectorAll('tbody tr').forEach(tr => tr.addEventListener('click', () => select(tr.dataset.t)));
+}
+document.getElementById('q').addEventListener('input', e => { filt.q = e.target.value; renderList(); });
+secSel.addEventListener('change', e => { filt.sector = e.target.value; renderList(); });
+
+function select(t, scroll) {
+  if (!BY[t]) return;
+  SEL = t;
+  if (location.hash.slice(1) !== t) history.replaceState(null, '', '#' + t);
+  document.querySelectorAll('#list tbody tr').forEach(tr => tr.setAttribute('aria-selected', tr.dataset.t === t));
+  if (scroll) document.querySelector(`#list tr[data-t="${CSS.escape(t)}"]`)?.scrollIntoView({ block: 'nearest' });
+  renderStock();
+}
+function step(d) {
+  if (!VIEW.length) return;
+  const i = VIEW.findIndex(r => r.Ticker === SEL);
+  select(VIEW[Math.max(0, Math.min(VIEW.length - 1, (i < 0 ? 0 : i + d)))].Ticker, true);
+}
+document.getElementById('prev').addEventListener('click', () => step(-1));
+document.getElementById('next').addEventListener('click', () => step(1));
+addEventListener('keydown', e => {
+  if (e.target.matches('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); step(1); }
+  if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); step(-1); }
+});
+
+// ── stock chart ───────────────────────────────────────────
+let RANGE = 0;
+document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#range button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  RANGE = +b.dataset.n; renderStock();
+}));
+
+function niceTicks(lo, hi, count) {
+  if (!(hi > lo)) hi = lo + 1;
+  const raw = (hi - lo) / count, mag = 10 ** Math.floor(Math.log10(raw)), e = raw / mag;
+  const st = (e >= 7.5 ? 10 : e >= 3.5 ? 5 : e >= 1.5 ? 2 : 1) * mag;
+  const out = [];
+  for (let v = Math.ceil(lo / st) * st; v <= hi + st * 1e-6; v += st) out.push(+v.toFixed(10));
+  return out;
+}
+const linePath = (arr, s, n, X, Y) => {
+  let d = '', pen = false;
+  for (let i = s; i < n; i++) {
+    const v = arr[i];
+    if (v == null) { pen = false; continue; }
+    d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1); pen = true;
+  }
+  return d;
+};
+
+const a20c = v => v == null ? '--text-secondary' : v > 2 ? '--s8' : v > 1 ? '--s4' : v >= -1 ? '--s6' : '--text-secondary';
+const PANEL_DEFS = [
+  { id: 'price', h: 300, title: 'Price, EMAs and chandelier stop' },
+  { id: 'atrp', h: 80, title: 'ATR %', leg: [['--s2', 'ATR14 %'], ['--text-primary', '5-day average', 1]] },
+  { id: 'atrx', h: 92, title: 'ATR multiples from SMA50 (green bands = sweet spot)', leg: [['--s1', '(Close − SMA50) ÷ ATR', 'bar'], ['--text-primary', '5-day average', 1]] },
+  { id: 'atr20', h: 80, title: 'ATR multiples from EMA20 (entry timing)', leg: [['--s6', '≤1× buy zone', 'bar'], ['--s4', '1–2× stretched', 'bar'], ['--s8', '>2× chasing', 'bar']] },
+  { id: 'rsl', h: 110, title: 'RS line vs SPY, with 21-day EMA' },
+  { id: 'rsi', h: 88, title: 'RSI (14)' },
+  { id: 'dist', h: 88, title: 'Distance from SMA50 / SMA200' },
+  { id: 'rs', h: 44, title: 'RS rating' },
+];
+const LEGEND = [
+  ['bx', '--up', 'Up day'], ['bx', '--down', 'Down day'],
+  ['ln', '--s2', 'EMA10'], ['ln', '--s7', 'EMA20'], ['ln', '--s3', 'SMA50'], ['ln', '--text-primary', 'SMA200'],
+  ['ln dash', '--text-secondary', 'Chandelier stop (3×ATR)'],
+];
+
+function renderStock() {
+  const r = BY[SEL], C = WL.charts[SEL];
+  if (!r || !C) return;
+  const N = C.d.length, S = RANGE ? Math.max(0, N - RANGE) : 0;
+  const L = N - 1, prev = C.c[L - 1];
+  const chg = prev ? (C.c[L] / prev - 1) * 100 : null;
+
+  document.getElementById('sh').innerHTML =
+    `${esc(SEL)} <span class="px">${px(C.c[L])}</span><span class="chg" style="color:${chg >= 0 ? 'var(--text-primary)' : 'var(--text-secondary)'}">${chg >= 0 ? '▲' : '▼'} ${sgn(chg, 2)}</span> ${pills(r.today)}${pills(r.recent.filter(x => !r.today.includes(x)), true)}`;
+  document.getElementById('sdesc').textContent =
+    [r.Sector, r.Industry, r.Specialty].filter(Boolean).join(' · ') + (r.Earnings ? ` · Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}` : '');
+
+  C.a20 ??= C.c.map((c, i) => c == null || C.e20[i] == null || !C.atrp[i] ? null : (c - C.e20[i]) / (C.atrp[i] * c / 100));
+  const a20L = C.a20[L];
+  const dist = (a, b) => a == null || b == null ? null : (a / b - 1) * 100;
+  const stats = [
+    ['RS', f1(r.RS).replace('.0', ''), `Δ20d ${sgn(r.RS20dpct)}`],
+    ['ATR %', f2(C.atrp[L]) + '%', `min ${WL.criteria.atr}%`],
+    ['× ATR from SMA50', sgn(C.atrx[L], 2, '×'), C.ss.includes(L) ? 'in sweet spot' : '—'],
+    ['RSI (14)', f1(C.rsi[L]), C.rsi[L] >= 70 ? 'overbought zone' : C.rsi[L] < 53 ? 'below EPR dip level' : '—'],
+    ['Chandelier stop', px(C.stop[L]), sgn(dist(C.stop[L], C.c[L])) + ' from close'],
+    ['× ATR from EMA20', `<span style="color:var(${a20c(a20L)})">${sgn(a20L, 2, '×')}</span>`, a20L == null ? '—' : a20L > 2 ? 'chasing' : a20L > 1 ? 'stretched' : a20L >= -1 ? 'buy zone' : 'below EMA20'],
+    ['From SMA50', sgn(C.d50[L]), `SMA200 ${sgn(C.d200[L])}`],
+  ];
+  document.getElementById('stats').innerHTML = stats.map(([k, v, s]) =>
+    `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+  const priceLegend = LEGEND.map(([c, v, l]) =>
+    `<span><i class="${c}" style="${c === 'bx' ? 'background' : 'border-color'}:var(${v})"></i>${l}</span>`).join('') +
+    Object.entries(SIG).map(([k, s]) => `<span><i class="bx" style="background:var(${s.v})"></i>${k} = ${s.name}</span>`).join('');
+
+  const host = document.getElementById('panels');
+  const legHtml = p => p.leg ? `<span class="legend" style="margin:0">${p.leg.map(([v, l, t]) => `<span><i class="${t === 'bar' ? 'bx' : 'ln' + (t ? ' dash' : '')}" style="${t === 'bar' ? 'background' : 'border-color'}:var(${v})"></i>${l}</span>`).join('')}</span>` : '';
+  host.innerHTML = `<div class="legend">${priceLegend}</div><div class="tv">` +
+    PANEL_DEFS.map(p => `<div class="pane"><div class="ptitle"><span>${p.title}</span>${legHtml(p)}</div><div class="chart" id="pc-${p.id}"></div></div>`).join('') + '</div>';
+  const ma5 = a => a.map((_, i) => { if (i < 4) return null; let t = 0; for (let j = i - 4; j <= i; j++) { if (a[j] == null) return null; t += a[j]; } return t / 5; });
+  C.atrx5 ??= ma5(C.atrx); C.atrp5 ??= ma5(C.atrp);
+  const W = document.getElementById('pc-price').clientWidth, m = { l: 44, r: 56 };
+  const iw = W - m.l - m.r, cnt = N - S, stp = iw / cnt;
+  const X = i => m.l + (i - S + 0.5) * stp;
+  const flagSet = k => new Set(C[k]);
+  const SETS = Object.fromEntries(Object.values(SIG).map(s => [s.key, flagSet(s.key)]));
+
+  // month ticks
+  const mticks = [];
+  for (let i = S + 1; i < N; i++) if (C.d[i].slice(5, 7) !== C.d[i - 1].slice(5, 7)) mticks.push(i);
+
+  const hovers = [];
+  for (const p of PANEL_DEFS) {
+    const isLast = p === PANEL_DEFS[PANEL_DEFS.length - 1];
+    const H = p.h + 16 + (isLast ? 14 : 0), top = 24, bot = isLast ? 20 : 6, ih = H - top - bot;
+    let lo = Infinity, hi = -Infinity;
+    const ext = (...arrs) => { for (const a of arrs) for (let i = S; i < N; i++) { const v = a[i]; if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } } };
+    let body = '', refs = [], ends = [], tickFmt = v => String(+v.toFixed(4)), nt = 3;
+
+    if (p.id === 'price') { ext(C.l, C.h, C.e10, C.e20, C.s50, C.stop); const pad = (hi - lo) * 0.14; hi += pad; lo -= (hi - lo) * 0.18; tickFmt = v => px(v); nt = 5; }
+    if (p.id === 'rs') { ext(C.rsr); lo = Math.max(0, Math.floor((lo - 3) / 5) * 5); hi = 100; tickFmt = v => v; nt = 1; }
+    if (p.id === 'rsl') { ext(C.rsl, C.rse); const pd = (hi - lo) * 0.08; hi += pd; lo -= pd; tickFmt = v => v.toPrecision(3); }
+    if (p.id === 'atrx') { ext(C.atrx); lo = Math.min(lo, -1); hi = Math.max(hi, 1); tickFmt = v => v + '×'; }
+    if (p.id === 'atr20') { ext(C.a20); lo = Math.min(lo, -1); hi = Math.max(hi, 2.5); tickFmt = v => v + '×'; nt = 2; }
+    if (p.id === 'atrp') { ext(C.atrp); lo = Math.min(lo, 2); hi = Math.max(hi, 5); tickFmt = v => v + '%'; }
+    if (p.id === 'rsi') { lo = 0; hi = 100; tickFmt = v => v; nt = 2; }
+    if (p.id === 'dist') { ext(C.d50, C.d200); lo = Math.min(lo, 0); tickFmt = v => v + '%'; }
+
+    const ticks = niceTicks(lo, hi, nt);
+    const Y = v => top + (hi - v) / (hi - lo) * ih;
+    let g = '';
+    for (const t of ticks) {
+      if (Y(t) < top - 1 || Y(t) > top + ih + 1) continue;
+      g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${Y(t) + 3.5}" text-anchor="end">${tickFmt(t)}</text>`;
+    }
+    for (const i of mticks) g += `<line x1="${X(i) - stp / 2}" x2="${X(i) - stp / 2}" y1="${top}" y2="${top + ih}" stroke="var(--grid)"/>`;
+
+    if (p.id === 'price') {
+      // volume (bottom 16%, own scale)
+      let vmax = 0; for (let i = S; i < N; i++) vmax = Math.max(vmax, C.v[i] || 0);
+      const vh = ih * 0.16, vb = top + ih;
+      for (let i = S; i < N; i++) {
+        const h = (C.v[i] || 0) / vmax * vh, up = C.c[i] >= (C.c[i - 1] ?? C.o[i]);
+        g += `<rect x="${X(i) - stp * 0.35}" y="${vb - h}" width="${stp * 0.7}" height="${h}" fill="var(${up ? '--up' : '--down'})" fill-opacity=".22"/>`;
+      }
+      // candles
+      const cw = Math.max(1, stp * 0.62);
+      for (let i = S; i < N; i++) {
+        const o = C.o[i], c = C.c[i], up = c >= o, col = `var(${up ? '--up' : '--down'})`;
+        const yT = Y(Math.max(o, c)), yB = Y(Math.min(o, c));
+        g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(C.h[i])}" y2="${Y(C.l[i])}" stroke="${col}" stroke-width="1"/>`;
+        g += `<rect x="${X(i) - cw / 2}" y="${yT}" width="${cw}" height="${Math.max(1, yB - yT)}" fill="${up ? 'var(--surface)' : col}" stroke="${col}" stroke-width="1"/>`;
+      }
+      // EMAs + stop
+      for (const [k, v, w, dash] of [['s200', '--text-primary', 1.5], ['s50', '--s3', 1.5], ['e20', '--s7', 1.5], ['e10', '--s2', 1.5], ['stop', '--text-secondary', 1.5, '5 3']])
+        g += `<path d="${linePath(C[k], S, N, X, Y)}" fill="none" stroke="var(${v})" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
+      // signal markers above the high, stacked
+      for (let i = S; i < N; i++) {
+        let k = 0;
+        for (const [lbl, s] of Object.entries(SIG)) {
+          if (!SETS[s.key].has(i)) continue;
+          const y0 = Y(C.h[i]) - 6 - k * 15;
+          g += `<path d="M${X(i)},${y0} l-4,-6 h8 z" fill="var(${s.v})"/><text class="sig" x="${X(i)}" y="${y0 - 8}" text-anchor="middle" style="fill:var(${s.v})">${lbl}</text>`;
+          k++;
+        }
+      }
+      ends = [[C.c[L], '--text-primary', px], [C.stop[L], '--text-secondary', px]];
+      // earnings marker: on its bar if inside the view, otherwise pinned at the right edge
+      if (r.Earnings) {
+        const ei = C.d.indexOf(r.Earnings);
+        const inView = ei >= S;
+        const ex = inView ? X(ei) : m.l + iw - 2, ey = top + ih - ih * 0.16 - 12;
+        const lbl = new Date(r.Earnings + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + (r.eDays != null && r.eDays >= 0 ? ` · in ${r.eDays}d` : '');
+        g += `<g><title>Next earnings: ${esc(fmtDate(r.Earnings))}</title>
+          <text x="${ex - 13}" y="${ey + 4}" text-anchor="end" style="font-weight:600;fill:var(--text-primary);paint-order:stroke;stroke:var(--surface);stroke-width:3px">${inView ? '' : 'Earnings '}${lbl}${inView ? '' : ' →'}</text>
+          <circle cx="${ex}" cy="${ey}" r="8" fill="var(--warn)" stroke="var(--surface)" stroke-width="1.5"/>
+          <text x="${ex}" y="${ey + 3.5}" text-anchor="middle" style="font-size:10px;font-weight:800;fill:#191919">E</text></g>`;
+      }
+    }
+    if (p.id === 'rs') {
+      refs = [[90, '']];
+      g += `<path d="${linePath(C.rsr, S, N, X, Y)}" fill="none" stroke="var(--text-primary)" stroke-width="1.5"/>`;
+      ends = [[C.rsr[L], '--text-primary', v => Math.round(v)]];
+    }
+    if (p.id === 'rsl') {
+      for (let i = S; i < N - 1; i++) {
+        const a = C.rsl[i], b = C.rsl[i + 1], ea = C.rse[i], eb = C.rse[i + 1];
+        if ([a, b, ea, eb].some(v => v == null)) continue;
+        g += `<path d="M${X(i)},${Y(a)}L${X(i + 1)},${Y(b)}L${X(i + 1)},${Y(eb)}L${X(i)},${Y(ea)}Z" fill="var(${a >= ea ? '--s1' : '--s8'})" fill-opacity=".16"/>`;
+      }
+      g += `<path d="${linePath(C.rse, S, N, X, Y)}" fill="none" stroke="var(--s8)" stroke-width="1.5"/>`;
+      g += `<path d="${linePath(C.rsl, S, N, X, Y)}" fill="none" stroke="var(--s1)" stroke-width="2"/>`;
+      const nh = new Set(C.rnh), ld = new Set(C.rld);
+      for (let i = S; i < N; i++) {
+        if (C.rsl[i] == null) continue;
+        if (ld.has(i)) g += `<circle cx="${X(i)}" cy="${Y(C.rsl[i])}" r="4" fill="var(--s5)" stroke="var(--surface)" stroke-width="1.5"/>`;
+        else if (nh.has(i)) g += `<circle cx="${X(i)}" cy="${Y(C.rsl[i])}" r="3" fill="var(--s6)" stroke="var(--surface)" stroke-width="1"/>`;
+      }
+      for (const i of C.rcx) if (i >= S && C.rse[i] != null) g += `<path d="M${X(i)},${Y(C.rse[i]) + 3} l-4,7 h8 z" fill="var(--surface)" stroke="var(--s1)" stroke-width="1.2"/>`;
+    }
+    if (p.id === 'atrx') {
+      const ss = new Set(C.ss);
+      for (let i = S; i < N; i++) if (ss.has(i)) g += `<rect x="${X(i) - stp / 2}" y="${top}" width="${stp + 0.5}" height="${ih}" fill="var(--s6)" fill-opacity=".12"/>`;
+      refs = [[1, '+1×'], [-1, '−1×']];
+      const z = Y(0), bw = Math.max(1, stp * 0.7);
+      for (let i = S; i < N; i++) {
+        const v = C.atrx[i]; if (v == null) continue;
+        const y = Y(v);
+        g += `<rect x="${X(i) - bw / 2}" y="${Math.min(y, z)}" width="${bw}" height="${Math.max(0.5, Math.abs(y - z))}" fill="var(${v >= 0 ? '--s1' : '--s8'})" fill-opacity=".6"/>`;
+      }
+      g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${z}" y2="${z}" stroke="var(--axis)"/>`;
+      g += `<path d="${linePath(C.atrx5, S, N, X, Y)}" fill="none" stroke="var(--text-primary)" stroke-width="1.5" stroke-dasharray="5 3"/>`;
+      ends = [[C.atrx[L], '--text-primary', v => sgn(v, 2, '×')]];
+    }
+    if (p.id === 'atr20') {
+      refs = [[1, ''], [2, '']];
+      const z = Y(0), bw = Math.max(1, stp * 0.7);
+      for (let i = S; i < N; i++) {
+        const v = C.a20[i]; if (v == null) continue;
+        const y = Y(v);
+        g += `<rect x="${X(i) - bw / 2}" y="${Math.min(y, z)}" width="${bw}" height="${Math.max(0.5, Math.abs(y - z))}" fill="var(${a20c(v)})" fill-opacity=".7"/>`;
+      }
+      g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${z}" y2="${z}" stroke="var(--axis)"/>`;
+      ends = [[C.a20[L], a20c(C.a20[L]), v => sgn(v, 2, '×')]];
+    }
+    if (p.id === 'atrp') {
+      refs = [[WL.criteria.atr, 'filter ' + WL.criteria.atr + '%']];
+      g += `<path d="${linePath(C.atrp, S, N, X, Y)}" fill="none" stroke="var(--s2)" stroke-width="1.5"/>`;
+      g += `<path d="${linePath(C.atrp5, S, N, X, Y)}" fill="none" stroke="var(--text-primary)" stroke-width="1.5" stroke-dasharray="5 3"/>`;
+      ends = [[C.atrp[L], '--s2', v => v.toFixed(2) + '%']];
+    }
+    if (p.id === 'rsi') {
+      refs = [[70, '70'], [53, 'EPR dip 53'], [30, '30']];
+      g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(50)}" y2="${Y(50)}" stroke="var(--axis)"/>`;
+      g += `<path d="${linePath(C.rsi, S, N, X, Y)}" fill="none" stroke="var(--s3)" stroke-width="1.5"/>`;
+      ends = [[C.rsi[L], '--s3', v => v.toFixed(1)]];
+    }
+    if (p.id === 'dist') {
+      g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--axis)"/>`;
+      g += `<path d="${linePath(C.d200, S, N, X, Y)}" fill="none" stroke="var(--s7)" stroke-width="1.5"/>`;
+      g += `<path d="${linePath(C.d50, S, N, X, Y)}" fill="none" stroke="var(--s2)" stroke-width="1.5"/>`;
+      ends = [[C.d50[L], '--s2', v => sgn(v)], [C.d200[L], '--s7', v => sgn(v)]];
+    }
+    if (isLast) for (const i of mticks) {
+      const d = new Date(C.d[i] + 'T00:00:00');
+      g += `<text x="${X(i) - stp / 2}" y="${H - 5}" text-anchor="middle">${d.toLocaleDateString('en-US', { month: 'short' })}${d.getMonth() === 0 ? ' ' + d.getFullYear() : ''}</text>`;
+    }
+    for (const [v, lbl] of refs) {
+      g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--axis)" stroke-dasharray="4 3"/>`;
+      if (lbl) g += `<text x="${m.l + 4}" y="${Y(v) - 3}" style="paint-order:stroke;stroke:var(--surface);stroke-width:3px">${lbl}</text>`;
+    }
+    // end labels (collision-avoided)
+    const E = ends.filter(e => e[0] != null).map(([v, c, f]) => ({ y: Y(v), c, t: f(v) })).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < E.length; i++) if (E[i].y - E[i - 1].y < 13) E[i].y = E[i - 1].y + 13;
+    for (const e of E) g += `<text class="end" x="${m.l + iw + 6}" y="${e.y + 4}" style="fill:var(${e.c})">${e.t}</text>`;
+
+    g += `<line class="xh" x1="0" x2="0" y1="${top}" y2="${top + ih}" stroke="var(--text-secondary)" visibility="hidden"/>`;
+    g += `<rect class="hit" x="${m.l}" y="0" width="${iw}" height="${H}" fill="transparent"/>`;
+    const el = document.getElementById('pc-' + p.id);
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(SEL)} ${p.title}">${g}</svg>`;
+    hovers.push(el);
+  }
+
+  const tip = document.getElementById('tip');
+  const move = (ev, el) => {
+    const rc = el.getBoundingClientRect();
+    const i = Math.max(S, Math.min(L, S + Math.floor((ev.clientX - rc.left - m.l) / stp)));
+    for (const h of hovers) { const x = h.querySelector('.xh'); x.setAttribute('x1', X(i)); x.setAttribute('x2', X(i)); x.setAttribute('visibility', 'visible'); }
+    const pc = i > 0 ? (C.c[i] / C.c[i - 1] - 1) * 100 : null;
+    const day = Object.entries(SIG).filter(([, s]) => SETS[s.key].has(i)).map(([k]) => k);
+    const row = (k, v, c) => `<div class="r"><span>${c ? `<i class="pill" style="border:0;padding:0"><i style="background:var(${c})"></i></i>` : ''}${k}</span><b>${v}</b></div>`;
+    tip.innerHTML = `<div class="d">${fmtDate(C.d[i])}</div>` +
+      row('Open / High', `${px(C.o[i])} / ${px(C.h[i])}`) + row('Low / Close', `${px(C.l[i])} / ${px(C.c[i])}`) +
+      row('Change', sgn(pc, 2)) + row('Volume', vol(C.v[i])) + '<hr>' +
+      row('EMA10', px(C.e10[i]), '--s2') + row('EMA20', px(C.e20[i]), '--s7') + row('SMA50', px(C.s50[i]), '--s3') + row('SMA200', px(C.s200[i]), '--text-primary') + row('Stop', px(C.stop[i]), '--text-secondary') + '<hr>' +
+      row('RS rating', C.rsr[i] ?? '—') + row('RS line vs EMA21', C.rsl[i] != null && C.rse[i] != null ? (C.rsl[i] >= C.rse[i] ? 'above' : 'below') : '—') +
+      row('ATR %  (5d avg)', `${f2(C.atrp[i])}%  (${f2(C.atrp5[i])}%)`) + row('× ATR from EMA20', sgn(C.a20[i], 2, '×')) + row('× ATR from SMA50  (5d avg)', `${sgn(C.atrx[i], 2, '×')}  (${sgn(C.atrx5[i], 2, '×')})`) + row('RSI', f1(C.rsi[i])) +
+      (day.length ? '<hr>' + row('Signals', pills(day)) : '');
+    tip.style.display = 'block';
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let lx = ev.clientX + 18, ly = ev.clientY - th / 2;
+    if (lx + tw > innerWidth - 8) lx = ev.clientX - tw - 18;
+    ly = Math.max(8, Math.min(innerHeight - th - 8, ly));
+    tip.style.left = lx + 'px'; tip.style.top = ly + 'px';
+  };
+  const leave = () => { tip.style.display = 'none'; for (const h of hovers) h.querySelector('.xh').setAttribute('visibility', 'hidden'); };
+  for (const el of hovers) {
+    const hit = el.querySelector('.hit');
+    hit.addEventListener('pointermove', ev => move(ev, el));
+    hit.addEventListener('pointerleave', leave);
+  }
+}
+
+// ── sectors ───────────────────────────────────────────────
+function renderSectors() {
+  const map = {};
+  for (const r of ROWS) { const s = r.Sector || 'Unknown', i = r.Industry || 'Unknown'; (map[s] ??= {})[i] = (map[s][i] || 0) + 1; }
+  const secs = Object.entries(map).map(([s, inds]) => [s, Object.entries(inds).sort((a, b) => b[1] - a[1]), Object.values(inds).reduce((a, b) => a + b, 0)]).sort((a, b) => b[2] - a[2]);
+  const max = secs[0][2];
+  document.getElementById('sectors').innerHTML = secs.map(([s, inds, n]) =>
+    `<div><div class="brow sec"><span>${esc(s)}</span><span><div class="bar" style="width:${n / max * 100}%"></div></span><span class="n">${n}</span></div>` +
+    inds.map(([i, c]) => `<div class="brow ind"><span>${esc(i)}</span><span><div class="bar" style="width:${c / max * 100}%"></div></span><span class="n">${c}</span></div>`).join('') + '</div>').join('');
+}
+
+document.getElementById('foot').textContent =
+  'Prototype built from watchlist.csv and watchlist_charts.csv. "Last 5d" shows signals from the previous 4 sessions. ⚑ = earnings within 7 days. Keys: ↑/↓ or j/k to step through stocks. Drag the divider between the list and the chart to resize; double-click it to switch between narrow and normal.' +
+  (WL.dup.length ? ` Data note: ${WL.dup.join(', ')} had every day duplicated in the source data; duplicates were removed here, but its indicators were calculated on the duplicated rows and may be off.` : '');
+
+try { const t = localStorage.getItem('mbd-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('mbd-theme', root.dataset.theme); } catch (e) {}
+});
+let lastW = 0, raf = 0;
+const chartRO = new ResizeObserver(() => {
+  const w = document.getElementById('panels').clientWidth;
+  if (w === lastW) return; lastW = w;
+  cancelAnimationFrame(raf); raf = requestAnimationFrame(renderStock);
+});
+chartRO.observe(document.getElementById('panels'));
+
+// ── list / chart splitter ─────────────────────────────────
+const layout = document.getElementById('layout'), split = document.getElementById('split');
+const LW = { min: 260, max: 640, def: 400, narrow: 290 };
+const setW = (w, save) => {
+  w = Math.round(Math.max(LW.min, Math.min(LW.max, w)));
+  layout.style.setProperty('--listw', w + 'px');
+  split.setAttribute('aria-valuenow', w);
+  if (save) try { localStorage.setItem('mbd-listw', w); } catch (e) {}
+  return w;
+};
+let curW = LW.def;
+try { curW = +localStorage.getItem('mbd-listw') || LW.def; } catch (e) {}
+curW = setW(curW);
+split.setAttribute('aria-valuemin', LW.min); split.setAttribute('aria-valuemax', LW.max);
+split.addEventListener('pointerdown', e => {
+  e.preventDefault(); split.setPointerCapture(e.pointerId);
+  split.classList.add('drag'); document.body.classList.add('dragging');
+  const left = layout.getBoundingClientRect().left;
+  const mv = ev => { curW = setW(ev.clientX - left - 6); };
+  const up = () => {
+    split.removeEventListener('pointermove', mv); split.removeEventListener('pointerup', up);
+    split.classList.remove('drag'); document.body.classList.remove('dragging'); setW(curW, true);
+  };
+  split.addEventListener('pointermove', mv); split.addEventListener('pointerup', up);
+});
+split.addEventListener('dblclick', () => { curW = setW(curW > LW.narrow + 20 ? LW.narrow : LW.def, true); });
+split.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); curW = setW(curW + (e.key === 'ArrowLeft' ? -20 : 20), true); }
+});
+addEventListener('hashchange', () => { const t = decodeURIComponent(location.hash.slice(1)).toUpperCase(); if (t !== SEL && BY[t]) select(t, true); });
+
+renderTiles();
+renderList();
+renderSectors();
+const fromHash = decodeURIComponent(location.hash.slice(1)).toUpperCase();
+select(BY[fromHash] ? fromHash : VIEW[0].Ticker, true);
+}
+</script>
+</body>
+</html>
