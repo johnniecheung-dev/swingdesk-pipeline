@@ -220,6 +220,7 @@ const daysTo = s => s ? Math.round((new Date(s + 'T00:00:00') - ASOF) / 864e5) :
 
 let ROWS = [], BY = {};
 let HIST = null;          // null = today's live list; otherwise {asof, rows} for a past day
+const AFTER_BARS = 42;    // past-day charts: trading days shown after the picked day (≈ 2 months)
 const CH = {};            // past-day charts, loaded per stock on demand (charts/<TICKER>.json)
 function setRows(rows, asof) {
   ASOF = new Date(asof + 'T00:00:00');
@@ -236,7 +237,7 @@ function renderHead() {
     `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}`;
   const note = document.getElementById('histnote');
   note.hidden = !HIST;
-  note.textContent = HIST ? `Showing the list as it stood on ${fmtDate(asof)}. Charts run to today; the dashed line marks ${fmtDate(asof)}, so what happened next is to its right. Earnings = next date after that day.` : '';
+  note.textContent = HIST ? `Showing the list as it stood on ${fmtDate(asof)}. Charts show 6 months before and up to 2 months after; the dashed line marks ${fmtDate(asof)}, so what happened next is to its right. Earnings = next date after that day.` : '';
 }
 renderHead();
 
@@ -383,11 +384,12 @@ function renderStock() {
       .catch(() => { if (SEL === want) host.innerHTML = '<div class="muted" style="padding:40px 0;text-align:center">Chart not available for this stock.</div>'; });
     return;
   }
-  const N = C.d.length;
+  let N = C.d.length;
   let L = N - 1, S = RANGE ? Math.max(0, N - RANGE) : 0;
-  if (HIST) {   // stats as of the picked day; chart from ~6 months before it to today
+  if (HIST) {   // stats as of the picked day; chart from 6 months (or 3M) before it to 2 months after
     L = 0; while (L + 1 < N && C.d[L + 1] <= HIST.asof) L++;
     S = Math.max(0, L - (RANGE || 126));
+    N = Math.min(N, L + 1 + AFTER_BARS);
   }
   const LE = N - 1, prev = C.c[L - 1];
   const chg = prev ? (C.c[L] / prev - 1) * 100 : null;
@@ -490,7 +492,7 @@ function renderStock() {
       // earnings marker: on its bar if inside the view, otherwise pinned at the right edge
       if (r.Earnings) {
         const ei = C.d.indexOf(r.Earnings);
-        const inView = ei >= S;
+        const inView = ei >= S && ei < N;
         const ex = inView ? X(ei) : m.l + iw - 2, ey = top + ih - ih * 0.16 - 12;
         const lbl = new Date(r.Earnings + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + (r.eDays != null && r.eDays >= 0 ? ` · in ${r.eDays}d` : '');
         g += `<g><title>Next earnings: ${esc(fmtDate(r.Earnings))}</title>
