@@ -290,6 +290,105 @@ def report(rep, ev, today, first_day, holdout_start):
               variant_by(insample, "regime"))
 
 
+# ── market conditions (each known on the signal day) ────────────────────
+MARKET_GROUPS = ["LP", "LP-T", "LP2-loose"]
+STATE_ORDER = {
+    "regime": ["BULLISH", "CHOPPY", "BEAR/RISK-OFF", "unknown"],
+    "spy": ["SPY > 50d & 200d", "SPY > 200d, < 50d", "SPY < 200d", "n/a"],
+    "health": ["strong (≥3%)", "ok (0–3%)", "weak (<0%)", "n/a"],
+    "list_size": ["growing (>1.15×)", "normal", "shrinking (<0.85×)", "n/a"],
+}
+
+
+def spy_states(df):
+    """{date: SPY trend state}, from the benchmark's closes in the price query."""
+    b = df[df["ticker"] == C.RS_LINE_BENCHMARK].copy()
+    b["date"] = pd.to_datetime(b["date"])
+    s = b.drop_duplicates("date").set_index("date")["close"].astype(float).sort_index()
+    m50, m200 = s.rolling(50).mean(), s.rolling(200).mean()
+    st = pd.Series(np.select([s < m200, s < m50], ["SPY < 200d", "SPY > 200d, < 50d"], "SPY > 50d & 200d"),
+                   index=s.index).where(m200.notna(), "n/a")
+    return dict(zip(s.index.date, st))
+
+
+def add_market(ev, spy_map):
+    """Adds spy, health and list_size columns (regime is added in main)."""
+    ev["spy"] = ev["date"].map(spy_map).fillna("n/a")
+    days = np.array(sorted(ev["date"].unique()))
+    daily = ev.groupby("date")["r20"].mean().reindex(days).to_numpy()
+    # momentum health on day i: avg 20-day result of watchlist entries made on days i-40 .. i-21,
+    # i.e. trades whose 20-day outcome had finished by day i (no look-ahead)
+    health = np.full(len(days), np.nan)
+    for i in range(40, len(days)):
+        w = daily[i - 40:i - 20]
+        if np.isfinite(w).any():
+            health[i] = np.nanmean(w)
+    hstate = np.select([np.isnan(health), health < 0, health < 3],
+                       ["n/a", "weak (<0%)", "ok (0–3%)"], "strong (≥3%)")
+    counts = ev.groupby("date").size().reindex(days)
+    ratio = (counts / counts.rolling(60, min_periods=20).mean().shift(1)).to_numpy()
+    sstate = np.select([np.isnan(ratio), ratio < 0.85, ratio > 1.15],
+                       ["n/a", "shrinking (<0.85×)", "growing (>1.15×)"], "normal")
+    pos = {d: i for i, d in enumerate(days)}
+    ix = ev["date"].map(pos).to_numpy()
+    ev["health_pct"] = health[ix]
+    ev["health"] = hstate[ix]
+    ev["list_size"] = sstate[ix]
+
+
+def _cells(r, name, g):
+    s = stats(g)
+    r[f"{name} n"] = s["n 20d"]
+    r[f"{name} r20"] = s["avg r20"]
+    r[f"{name} R"] = s["avg trade R"]
+
+
+def state_table(ev, col, holdout_start):
+    per = np.where(pd.to_datetime(ev["date"]) < holdout_start, "first 18m", "last 6m")
+    vals = ev[col].fillna("n/a")
+    order = STATE_ORDER.get(col, sorted(vals.unique()))
+    rows = []
+    for p in ("first 18m", "last 6m"):
+        for st in order + [v for v in sorted(vals.unique()) if v not in order]:
+            g = ev[(per == p) & (vals == st)]
+            if g.empty:
+                continue
+            r = {"period": p, col: st}
+            _cells(r, "watchlist", g)
+            for k in MARKET_GROUPS:
+                _cells(r, k, g[g[k]])
+            rows.append(r)
+    return pd.DataFrame(rows)
+
+
+def month_table(ev):
+    m = pd.to_datetime(ev["date"]).dt.to_period("M").astype(str)
+    rows = []
+    for k in sorted(m.unique()):
+        g = ev[m == k]
+        r = {"month": k}
+        _cells(r, "watchlist", g)
+        for name in ("LP", "LP-T"):
+            _cells(r, name, g[g[name]])
+        rows.append(r)
+    return pd.DataFrame(rows)
+
+
+def market_report(rep, ev, holdout_start):
+    cols = "columns: trades with a 20-day result (n), avg 20-day return (r20), avg trade R (R)"
+    rep.table("Market regime (breadth dashboard, 3-day confirmed)", state_table(ev, "regime", holdout_start),
+              note=cols)
+    rep.table("SPY trend (close vs its 50- and 200-day averages)", state_table(ev, "spy", holdout_start),
+              note=cols)
+    rep.table("Momentum health (avg 20-day result of watchlist trades that finished in the last 20 days)",
+              state_table(ev, "health", holdout_start), note=cols)
+    rep.table("Watchlist size (stocks on the list vs its previous 60-day average)",
+              state_table(ev, "list_size", holdout_start), note=cols)
+    rep.table("Month by month (by signal month; the last month has few finished trades)", month_table(ev),
+              note=cols)
+
+
+
 def earn_bucket(ev):
     days = (pd.to_datetime(ev["earnings"]) - pd.to_datetime(ev["date"])).dt.days
     return np.select([days.isna(), days <= 7, days <= 28], ["unknown", "≤7 days", "8–28 days"], "29+ days")
@@ -308,6 +407,7 @@ def main(argv):
     df, first_day = H.query_prices(client, today)            # same query as the watchlist backfill
     holdout_start = (today - pd.DateOffset(months=HOLDOUT_MONTHS)).normalize()
     ev = compute_events(df, first_day)
+    spy_map = spy_states(df)
     del df
     if ev.empty:
         rep.section("LP study", ["No watchlist days found."])
@@ -332,6 +432,7 @@ def main(argv):
         rep.warning(f"Market regime lookup failed: {e}")
         regmap = {}
     ev["regime"] = ev["date"].map(regmap).fillna("unknown")
+    add_market(ev, spy_map)
 
     # does the rebuilt LP match what the watchlist history table recorded?
     try:
@@ -355,6 +456,7 @@ def main(argv):
         *match,
     ])
     report(rep, ev, today, first_day, holdout_start)
+    market_report(rep, ev, holdout_start)
 
     keep = ev[ev[SIGNALS].any(axis=1)]
     keep.to_csv("lp_study_events.csv", index=False)
