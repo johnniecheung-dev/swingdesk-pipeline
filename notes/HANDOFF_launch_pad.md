@@ -106,6 +106,3 @@ Conclusions:
   as the chandelier (~9–10%).
 - Avoid further entry tweaks on the same data (overfitting risk).
 - Older years are survivorship-biased: compare versions with each other, not absolute returns.
-
-The TradingView script comparing LP and LP2 is on branch `claude/lp-pine-test-1797936304`
-(`tradingview/launch_pad_test.pine`).
