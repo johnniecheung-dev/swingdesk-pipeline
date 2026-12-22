@@ -32,12 +32,13 @@ df = synth()
 # ── watchlist ──
 w = df.copy()
 w["rs_change_20d_pct"] = w.groupby("ticker")["rs_rating"].transform(lambda s: (s - s.shift(20)) / s.shift(20) * 100)
-w["company_name"] = w["ticker"]; w["sector"] = "Technology"; w["industry"] = None; w["specialty"] = None
+w["company_name"] = w["ticker"]; w["sector"] = np.where(w["ticker"].isin(["SPY", "T002"]), "Index", "Technology"); w["industry"] = None; w["specialty"] = None
 # a stale ticker that stopped trading 3 days ago with RS 99
 stale = w[w.ticker == "T001"].copy(); w = w[~((w.ticker == "T001") & (w.date > dates[-4]))]
 old_rs = watchlist.C.RS_THRESHOLD; watchlist.C.RS_THRESHOLD = 60; watchlist.C.ATR_PCT_MIN = 1.0
 check, rows, charts = watchlist.compute(w)
 assert "T001" not in charts, "stale ticker must not qualify"
+assert "T002" not in charts, "index tickers must not qualify"
 assert rows, "expected some qualifying tickers"
 js = watchlist.to_js(check, rows, charts, {"T005"})
 print("watchlist:", check.date(), len(rows), "rows; signals today:", sum(1 for r in rows if r["Signal_today"]))
@@ -127,6 +128,7 @@ first_day = check - pd.DateOffset(months=24)
 hrows, series_all = Hm.compute_all(w, first_day)
 hrows["earnings"] = None; hrows["source"] = "backfill"
 assert not hrows.empty and hrows["date"].nunique() > 100, hrows["date"].nunique()
+assert "T002" not in set(hrows["ticker"]), "index tickers must not be in history"
 # the rebuilt list for the last day should mostly match the live list
 last = hrows[hrows["date"] == check.date()]
 live_set, hist_set = {r["Ticker"] for r in rows}, set(last["ticker"])

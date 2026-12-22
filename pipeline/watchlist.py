@@ -10,6 +10,8 @@ Combined Watchlist script (vectorised paths). Changes:
   - duplicate (ticker, date) rows are counted once, and listed in the page's data note
   - an earnings lookup that finds no upcoming date shows blank (was: a past date);
     a failed lookup also shows blank and never stops the run
+  - index tickers (sector 'Index': SPY, QQQ, ^VIX) are never candidates; SPY is still
+    the RS-line benchmark
   - no PDF, no basket mode, no debug printouts
 """
 import json
@@ -178,7 +180,7 @@ def compute(df):
     rows, charts = [], {}
 
     for ticker, data in df.groupby("ticker"):
-        if ticker == C.RS_LINE_BENCHMARK:
+        if ticker == C.RS_LINE_BENCHMARK or (data["sector"] == "Index").any():   # SPY, QQQ, ^VIX
             continue
         data = data.sort_values("date").copy()
         if data["date"].iloc[-1] != check_date:        # no bar today: stale or delisted

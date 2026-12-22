@@ -125,7 +125,8 @@ def compute_all(df, first_day, only=None):
     first_day = pd.Timestamp(first_day)
     rows, all_series = [], {}
     for ticker, data in df.groupby("ticker", sort=True):
-        if ticker == C.RS_LINE_BENCHMARK or len(data) < 30 or (only is not None and ticker not in only):
+        if (ticker == C.RS_LINE_BENCHMARK or len(data) < 30 or (only is not None and ticker not in only)
+                or (data["sector"] == "Index").any()):   # SPY, QQQ, ^VIX are never candidates
             continue
         cd = series(data.sort_values("date"), bench)
         all_series[ticker] = cd
