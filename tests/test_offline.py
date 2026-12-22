@@ -126,7 +126,9 @@ print("ALL OFFLINE CHECKS PASSED")
 from pipeline import history as Hm
 first_day = check - pd.DateOffset(months=24)
 hrows, series_all = Hm.compute_all(w, first_day)
-hrows["earnings"] = None; hrows["source"] = "backfill"
+hrows["earnings"] = pd.NaT; hrows["source"] = "backfill"   # as read back from BigQuery: missing dates are NaT
+hrows.loc[hrows.index[::7], "earnings"] = pd.Timestamp("2027-01-28")
+hrows["earnings"] = pd.to_datetime(hrows["earnings"])
 assert not hrows.empty and hrows["date"].nunique() > 100, hrows["date"].nunique()
 assert "T002" not in set(hrows["ticker"]), "index tickers must not be in history"
 # the rebuilt list for the last day should mostly match the live list

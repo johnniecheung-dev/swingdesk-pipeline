@@ -255,8 +255,13 @@ def backfill(client, end):
 
 # ── website files ────────────────────────────────────────────────────────
 def _clean(v):
-    if v is None or (isinstance(v, float) and not np.isfinite(v)):
+    if v is None:
         return None
+    try:
+        if pd.isna(v):          # NaN, NaT, pd.NA (e.g. no earnings date)
+            return None
+    except (TypeError, ValueError):
+        pass
     if isinstance(v, (np.floating,)):
         return None if not np.isfinite(v) else float(v)
     if isinstance(v, (np.integer,)):
