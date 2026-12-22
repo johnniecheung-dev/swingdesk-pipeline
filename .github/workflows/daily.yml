@@ -27,6 +27,10 @@ on:
         description: "lp-explain only: last day, YYYY-MM-DD"
         type: string
         default: ""
+      years:
+        description: "lp-study only: years of signals to test (default 2)"
+        type: string
+        default: "2"
 
 permissions:
   contents: read
@@ -61,7 +65,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: ${{ inputs.mode == 'lp-study' && 180 || 75 }}
     outputs:
       publish: ${{ steps.pipeline.outputs.publish }}
     steps:
@@ -88,10 +92,11 @@ jobs:
           LPX_TICKER: ${{ inputs.ticker }}
           LPX_FROM: ${{ inputs.from }}
           LPX_TO: ${{ inputs.to }}
+          LPS_YEARS: ${{ inputs.years }}
         run: |
           case "$MODE" in
             lp-explain) python -m pipeline.lp_explain "$LPX_TICKER" "$LPX_FROM" "$LPX_TO"; exit 0 ;;
-            lp-study)   python -m pipeline.lp_study; exit 0 ;;
+            lp-study)   python -m pipeline.lp_study "$LPS_YEARS"; exit 0 ;;
             rs-coverage) python -m pipeline.rs_coverage; exit 0 ;;
             site-only) python run_daily.py --site-only ;;
             dry-run)   python run_daily.py --no-write-bq ;;

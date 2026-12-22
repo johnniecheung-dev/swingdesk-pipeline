@@ -1,6 +1,6 @@
 """Read-only study: how good is the Launch Pad (LP) entry signal, and do the test versions do better?
 
-  python -m pipeline.lp_study
+  python -m pipeline.lp_study [YEARS]      YEARS of signals to test, default 2 (the watchlist history)
 
 Uses the same prices and indicator code as the 24-month watchlist history (history.series),
 so a signal here is a day the stock was on the watchlist and the rule fired. Nothing is written
@@ -27,6 +27,7 @@ import pandas as pd
 from . import breadth as BR
 from . import config as C
 from . import history as H
+from . import watchlist as W
 from .lp_explain import lp_checks
 from .report import Report
 
@@ -385,8 +386,49 @@ def market_report(rep, ev, holdout_start):
     rep.table("Watchlist size (stocks on the list vs its previous 60-day average)",
               state_table(ev, "list_size", holdout_start), note=cols)
     rep.table("Month by month (by signal month; the last month has few finished trades)", month_table(ev),
-              note=cols)
+              note=cols, max_rows=200)
 
+
+
+def year_table(ev):
+    """Each calendar year: watchlist baseline and every LP version (20-day results)."""
+    y = pd.to_datetime(ev["date"]).dt.year
+    rows = []
+    for yr in sorted(y.unique()):
+        g = ev[y == yr]
+        for name in ["watchlist"] + list(VARIANTS):
+            sub = g if name == "watchlist" else g[g[name]]
+            s = stats(sub)
+            rows.append({"year": yr, "signal": name, "n 20d": s["n 20d"], "avg r20": s["avg r20"],
+                         "win r20": s["win r20"], "stop hit": s["stop hit"], "avg trade R": s["avg trade R"],
+                         "median R": s["median R"]})
+    return pd.DataFrame(rows)
+
+
+def year_wins(ev, min_n=20):
+    """For each version: in how many years its avg trade R beat the current LP / the watchlist."""
+    y = pd.to_datetime(ev["date"]).dt.year
+    years = [yr for yr in sorted(y.unique()) if ev.loc[y == yr, "r20"].notna().any()]
+
+    def avg_r(g):
+        g = g[g["r20"].notna() & g["trade_r"].notna()]
+        return g["trade_r"].mean() if len(g) >= min_n else np.nan
+
+    base = {yr: avg_r(ev[y == yr]) for yr in years}
+    lp = {yr: avg_r(ev[(y == yr) & ev["LP"]]) for yr in years}
+    rows = []
+    for name in VARIANTS:
+        mine = {yr: avg_r(ev[(y == yr) & ev[name]]) for yr in years}
+        ok = [yr for yr in years if np.isfinite(mine[yr])]
+        rows.append({
+            "signal": name,
+            "years with ≥20 trades": len(ok),
+            "beat LP (years)": "" if name == "LP" else sum(mine[yr] > lp[yr] for yr in ok if np.isfinite(lp[yr])),
+            "beat watchlist (years)": sum(mine[yr] > base[yr] for yr in ok if np.isfinite(base[yr])),
+            "worst year R": _f(min((mine[yr] for yr in ok), default=np.nan), 2),
+            "avg R over years": _f(np.mean([mine[yr] for yr in ok]) if ok else np.nan, 2),
+        })
+    return pd.DataFrame(rows)
 
 
 def earn_bucket(ev):
@@ -404,7 +446,14 @@ def main(argv):
     client = bigquery.Client(project=C.PROJECT)
     rep = Report()
     today = pd.Timestamp.now(tz="America/New_York").tz_localize(None).normalize()
-    df, first_day = H.query_prices(client, today)            # same query as the watchlist backfill
+    years = float(argv[0]) if argv and str(argv[0]).strip() else 2.0
+    if not 1 <= years <= 25:
+        raise SystemExit(f"years must be between 1 and 25, got {years}")
+    first_day = (today - pd.DateOffset(months=int(round(years * 12)))).normalize()
+    q_start = first_day - pd.Timedelta(days=H.WARMUP_DAYS)
+    # same query as the watchlist backfill, over the chosen years (+ warm-up for SMA200 etc.)
+    df = client.query(W.query_sql(f"{q_start:%Y-%m-%d}", f"{today:%Y-%m-%d}")).to_dataframe()
+    n_price_rows = len(df)
     holdout_start = (today - pd.DateOffset(months=HOLDOUT_MONTHS)).normalize()
     ev = compute_events(df, first_day)
     spy_map = spy_states(df)
@@ -440,8 +489,11 @@ def main(argv):
                               WHERE date >= DATE '{first_day:%Y-%m-%d}' AND signal_today LIKE '%LP%'"""
                           ).to_dataframe()
         stored = set(zip(pd.to_datetime(wl["date"]).dt.date, wl["ticker"]))
-        rebuilt = set(zip(ev.loc[ev["LP"], "date"], ev.loc[ev["LP"], "ticker"]))
-        match = [f"LP signals in watchlist_daily: {len(stored):,}; rebuilt here: {len(rebuilt):,}; "
+        since = min(d for d, _ in stored) if stored else None     # the table only holds ~24 months
+        lp_ev = ev[ev["LP"] & (ev["date"] >= since)] if since else ev.iloc[0:0]
+        rebuilt = set(zip(lp_ev["date"], lp_ev["ticker"]))
+        match = [f"LP signals in watchlist_daily (from {since}): {len(stored):,}; rebuilt here over the "
+                 f"same days: {len(rebuilt):,}; "
                  f"in both: {len(stored & rebuilt):,}. Small differences are expected on live days "
                  "(the live page starts its EMAs at a different date)."]
     except Exception as e:
@@ -449,12 +501,18 @@ def main(argv):
 
     rep.section("LP study", [
         f"Watchlist days {first_day.date()} → {today.date()}: {len(ev):,} stock-days, "
-        f"{ev['ticker'].nunique():,} stocks, {ev['date'].nunique():,} trading days.",
+        f"{ev['ticker'].nunique():,} stocks, {ev['date'].nunique():,} trading days "
+        f"({years:g} years; {n_price_rows:,} price rows loaded incl. warm-up).",
+        "Older years mostly hold stocks that still exist today "
+        "(survivorship), so absolute returns there are flattering. Compare versions with each other.",
         f"Hold-out starts {holdout_start.date()} (last {HOLDOUT_MONTHS} months).",
         "Entry at the next day's open; returns are close-to-entry; R uses the chandelier stop "
         "on the signal day, kept fixed for 20 days. A day touching both stop and target counts as stopped.",
         *match,
     ])
+    rep.table("Year by year: does each version beat the current LP every year? (avg trade R, years with ≥20 trades)",
+              year_wins(ev))
+    rep.table("Year by year: details", year_table(ev), max_rows=400)
     report(rep, ev, today, first_day, holdout_start)
     market_report(rep, ev, holdout_start)
 
