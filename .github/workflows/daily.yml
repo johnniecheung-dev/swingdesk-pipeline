@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "full = download + upload + website; site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published; lp-study = read-only, measure Launch Pad quality over 24 months, nothing published; rs-coverage = read-only, count RS ratings per year; lp-design = read-only, test new Launch Pad designs and exits (years + to fields)"
+        description: "full = download + upload + website; site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published; lp-study = read-only, measure Launch Pad quality (years + to fields), nothing published; rs-coverage = read-only, count RS ratings per year; lp-design = read-only, test new Launch Pad designs and exits (years + to fields)"
         type: choice
         options: [full, site-only, dry-run, watchlist-backfill, lp-explain, lp-study, rs-coverage, lp-design]
         default: full

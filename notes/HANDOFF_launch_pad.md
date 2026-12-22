@@ -65,3 +65,47 @@ chandelier stop, and breakdowns by market regime, sector, earnings proximity, an
 condition's margin. Compare against all watchlist days without a signal as a baseline.
 Then propose rule changes and show before/after on the same 24 months, watching for
 over-fitting (hold out the most recent 6 months).
+
+## Findings so far (Dec 2026): the live LP rule was kept
+
+Measured with read-only workflow modes (all on main, run them from the Actions page):
+
+- `lp-explain` (ticker, from, to): each LP check, and the test LP2 checks, for one stock.
+- `lp-study` (years, optional to = last signal day): LP and test versions vs all watchlist days,
+  entry next open, chandelier stop, 20-day outcome; tables by year, regime, setup numbers.
+- `lp-design` (years, optional to): new designs, each with a 5-day-low stop, under three exits.
+- `rs-coverage`: RS ratings per year in `stock_daily_metrics` (present 2001–2026 on ~95% of rows).
+
+Runs and results:
+
+1. **24 months** (`lp-study`, run 51054454054): "tight bars" versions (LP-T etc.) looked much better
+   than LP (0.49R vs 0.25R). The rebuilt LP matched `watchlist_daily` 1,876/1,876.
+2. **5 years 2022–2026** (51066127486): that edge came almost entirely from 2025. LP-T beat LP in
+   only 2 years. Over 5 years LP (0.04R, +1.7% avg 20d) was below any watchlist day (0.11R, +2.8%).
+3. **2016–2021, untouched data** (51076093894), pre-set bar "beat LP in ≥4 of 6 years":
+   LP+T 2/6, LP-T 3/6 → failed. LP ≈ any watchlist day (0.22R vs 0.23R).
+4. **New designs, 2016–2026** (`lp-design`, 51089003629 + 51089082748). Every design used the 5-day low
+   as its stop. Pre-set bar: with exit B, beat both LP and a plain 5-day-high breakout in ≥7 of 11 years.
+   - The designs tested:
+     - LP-U: the owner's design. ATR% falling; ×ATR from EMA20 and from SMA50 turning up; not extended.
+     - LP-B: pad plus a buy-stop breakout.
+     - LP-BV: pad plus a close above the pad high on 1.5× volume.
+   - Years beating both: LP-U 3, LP-B 1, LP-BV 4 → all failed.
+   - The plain breakout beat LP in 7 of 11 years.
+   - Exits:
+     - EMA10-only (C) was the worst exit for every design.
+     - Hold 20 days (A) and stop-then-EMA10-trail after +1R (B) were about level.
+
+Conclusions:
+- LP is calculated correctly.
+- Entry timing within RS ≥ 92 watchlist stocks adds little: none of ~15 alternatives beat LP or
+  the plain watchlist consistently.
+- The watchlist filters do the work.
+- The live LP was left unchanged.
+- The one robust practical point is the stop: a pad-low / 5-day-low stop (risk ~7–8%) worked as well
+  as the chandelier (~9–10%).
+- Avoid further entry tweaks on the same data (overfitting risk).
+- Older years are survivorship-biased: compare versions with each other, not absolute returns.
+
+The TradingView script comparing LP and LP2 is on branch `claude/lp-pine-test-1797936304`
+(`tradingview/launch_pad_test.pine`).
