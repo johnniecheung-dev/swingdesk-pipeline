@@ -24,7 +24,7 @@ on:
         type: string
         default: ""
       to:
-        description: "lp-explain only: last day, YYYY-MM-DD"
+        description: "lp-explain: last day; lp-study: optional last signal day (blank = today), YYYY-MM-DD"
         type: string
         default: ""
       years:
@@ -96,7 +96,7 @@ jobs:
         run: |
           case "$MODE" in
             lp-explain) python -m pipeline.lp_explain "$LPX_TICKER" "$LPX_FROM" "$LPX_TO"; exit 0 ;;
-            lp-study)   python -m pipeline.lp_study "$LPS_YEARS"; exit 0 ;;
+            lp-study)   python -m pipeline.lp_study "$LPS_YEARS" "$LPX_TO"; exit 0 ;;
             rs-coverage) python -m pipeline.rs_coverage; exit 0 ;;
             site-only) python run_daily.py --site-only ;;
             dry-run)   python run_daily.py --no-write-bq ;;

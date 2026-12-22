@@ -46,6 +46,7 @@ VARIANTS = {
     "LP-T": "checks 1,2,3,5 + tight bars ≤ 0.85 (check 4 replaced); no cool-down",
     "LP-T+E": "LP-T, skipping signals with earnings within 7 days",
     "LP-TB": "LP-T + base ≤ 2.5",
+    "LP+T": "current LP signals where tight bars ≤ 0.85 (all current checks kept)",
 }
 OTHER = ["EPR", "BF", "PP"]
 SIGNALS = list(VARIANTS) + OTHER
@@ -98,7 +99,7 @@ def outcomes(o, h, l, c, stop, i):
     return res
 
 
-def ticker_rows(cd, ticker, first_day):
+def ticker_rows(cd, ticker, first_day, last_day=None):
     """One row per watchlist day of this ticker, with every signal flag, its setup numbers and outcome."""
     t = lp_checks(cd, strings=False)
     ok = {k: t[f"{k} ok"].to_numpy(bool) for k in "12345"}
@@ -121,6 +122,7 @@ def ticker_rows(cd, ticker, first_day):
             "LP-D": edge_cooldown(base & above & (dist <= 1.25)),
             "LP-T": edge_cooldown(base & (tight <= 0.85), cooldown=0),
             "LP-TB": edge_cooldown(base & (tight <= 0.85) & (basew <= 2.5), cooldown=0),
+            "LP+T": cd["new_launch_pad"].to_numpy(bool) & (tight <= 0.85),
             "EPR": cd["new_epr"].fillna(False).to_numpy(bool),
             "BF": cd["new_bull_flag"].fillna(False).to_numpy(bool),
             "PP": cd["new_pocket_pivot"].fillna(False).to_numpy(bool),
@@ -130,7 +132,8 @@ def ticker_rows(cd, ticker, first_day):
     lp_edges = pd.Series(flags["LP"].astype(float))
     refire = (lp_edges.shift(1).rolling(HORIZON, min_periods=1).max().fillna(0) > 0).to_numpy()
 
-    idx = np.flatnonzero(cd["qualified"].to_numpy(bool) & (cd["date"] >= first_day).to_numpy())
+    in_range = (cd["date"] >= first_day) & ((cd["date"] <= last_day) if last_day is not None else True)
+    idx = np.flatnonzero(cd["qualified"].to_numpy(bool) & np.asarray(in_range, dtype=bool))
     if not len(idx):
         return []
     o, h, l, cl = (cd[k].to_numpy(float) for k in ("open", "high", "low", "close"))
@@ -147,7 +150,7 @@ def ticker_rows(cd, ticker, first_day):
     return rows
 
 
-def compute_events(df, first_day):
+def compute_events(df, first_day, last_day=None):
     """df: query_sql result for the whole universe. Returns one row per (watchlist day, ticker)."""
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"])
@@ -161,10 +164,12 @@ def compute_events(df, first_day):
     rows = []
     for ticker, data in df.groupby("ticker", sort=True):
         if (ticker == C.RS_LINE_BENCHMARK or len(data) < 60 or (data["sector"] == "Index").any()
-                or not (data.loc[data["date"] >= first_day, rs_col] >= C.RS_THRESHOLD).any()):
+                or not (data.loc[(data["date"] >= first_day)
+                                 & ((data["date"] <= last_day) if last_day is not None else True), rs_col]
+                        >= C.RS_THRESHOLD).any()):
             continue                     # never RS-qualified in the window: can't be on the watchlist
         cd = H.series(data.sort_values("date"), bench)
-        rows.extend(ticker_rows(cd, ticker, first_day))
+        rows.extend(ticker_rows(cd, ticker, first_day, last_day))
     return pd.DataFrame(rows)
 
 
@@ -449,13 +454,20 @@ def main(argv):
     years = float(argv[0]) if argv and str(argv[0]).strip() else 2.0
     if not 1 <= years <= 25:
         raise SystemExit(f"years must be between 1 and 25, got {years}")
+    # optional END date: test signals up to that day only (an older, untouched period); prices are
+    # loaded 45 days past it so its last signals still get a 20-day outcome. No hold-out then.
+    last_day = pd.Timestamp(argv[1]) if len(argv) > 1 and str(argv[1]).strip() else None
+    if last_day is not None:
+        today = last_day.normalize()
     first_day = (today - pd.DateOffset(months=int(round(years * 12)))).normalize()
     q_start = first_day - pd.Timedelta(days=H.WARMUP_DAYS)
+    q_end = today + pd.Timedelta(days=45) if last_day is not None else today
     # same query as the watchlist backfill, over the chosen years (+ warm-up for SMA200 etc.)
-    df = client.query(W.query_sql(f"{q_start:%Y-%m-%d}", f"{today:%Y-%m-%d}")).to_dataframe()
+    df = client.query(W.query_sql(f"{q_start:%Y-%m-%d}", f"{q_end:%Y-%m-%d}")).to_dataframe()
     n_price_rows = len(df)
-    holdout_start = (today - pd.DateOffset(months=HOLDOUT_MONTHS)).normalize()
-    ev = compute_events(df, first_day)
+    holdout_start = ((today + pd.Timedelta(days=1)) if last_day is not None
+                     else (today - pd.DateOffset(months=HOLDOUT_MONTHS)).normalize())
+    ev = compute_events(df, first_day, last_day)
     spy_map = spy_states(df)
     del df
     if ev.empty:
@@ -505,7 +517,8 @@ def main(argv):
         f"({years:g} years; {n_price_rows:,} price rows loaded incl. warm-up).",
         "Older years mostly hold stocks that still exist today "
         "(survivorship), so absolute returns there are flattering. Compare versions with each other.",
-        f"Hold-out starts {holdout_start.date()} (last {HOLDOUT_MONTHS} months).",
+        (f"Fixed period ending {today.date()}: no hold-out (the 'last months' tables are empty)."
+         if last_day is not None else f"Hold-out starts {holdout_start.date()} (last {HOLDOUT_MONTHS} months)."),
         "Entry at the next day's open; returns are close-to-entry; R uses the chandelier stop "
         "on the signal day, kept fixed for 20 days. A day touching both stop and target counts as stopped.",
         *match,
