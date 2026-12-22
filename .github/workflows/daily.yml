@@ -1,12 +1,13 @@
 name: Daily pipeline
 
 on:
-  # Schedule is OFF until Google sign-in is set up and a dry-run has worked.
-  # To turn it on, remove the "#" from the next three lines.
-  # schedule:
-  #   # GitHub schedules use UTC. 03:00 UTC Tue–Sat = 10:00pm New York Mon–Fri in winter (EST),
-  #   # 11:00pm in summer (EDT) = 2pm Sydney in summer, 1pm in winter.
-  #   - cron: "0 3 * * 2-6"
+  schedule:
+    # Always 10:00pm New York, Mon–Fri. GitHub schedules are UTC only, so there are two:
+    #   02:00 UTC = 10pm New York in summer (EDT)   03:00 UTC = 10pm New York in winter (EST)
+    # The "gate" job lets only the one that matches New York's current clock go ahead.
+    # (Tue–Sat in UTC = Mon–Fri evening in New York.) GitHub can start runs 10–30 min late.
+    - cron: "0 2 * * 2-6"
+    - cron: "0 3 * * 2-6"
   workflow_dispatch:
     inputs:
       mode:
@@ -25,7 +26,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+    steps:
+      - id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          go=true
+          if [ "$EVENT" = "schedule" ]; then
+            offset=$(TZ=America/New_York date +%z)   # -0400 in summer, -0500 in winter
+            if [ "$CRON" = "0 2 * * 2-6" ] && [ "$offset" != "-0400" ]; then go=false; fi
+            if [ "$CRON" = "0 3 * * 2-6" ] && [ "$offset" != "-0500" ]; then go=false; fi
+          fi
+          echo "New York offset $(TZ=America/New_York date +%z), trigger '${CRON:-manual}', go=$go"
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
   run:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     outputs:

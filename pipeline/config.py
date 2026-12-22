@@ -14,6 +14,7 @@ SITE_DIR = "docs"
 
 # ── Download (Yahoo Finance) ────────────────────────────────────────────
 REDOWNLOAD_TRADING_DAYS = 5      # fix #7: re-download the last N trading days every run
+BACKFILL_NEW_YEARS      = 10     # history downloaded for a listed ticker with no stored bars
 MIN_INTERVAL            = 0.5    # seconds between any two Yahoo requests (all threads)
 MAX_WORKERS             = 5
 MAX_RETRIES             = 3

@@ -26,16 +26,18 @@ def _nearest_split(r):
 
 
 def stored_closes(client, tickers, since):
+    names = ", ".join(f"'{t}'" for t in sorted(set(tickers)))
     df = client.query(f"""
         SELECT ticker, date, close FROM `{C.PRICE_TABLE}`
-        WHERE date >= DATE '{since:%Y-%m-%d}'
+        WHERE date >= DATE '{since:%Y-%m-%d}' AND ticker IN ({names})
     """).to_dataframe()
     df["date"] = pd.to_datetime(df["date"]).dt.date
     return df[df["ticker"].isin(set(tickers))]
 
 
-def detect(new, stored, yahoo_events, window_start):
-    """new/stored: ticker, date, close. Returns a DataFrame of flags."""
+def detect(new, stored, yahoo_events, starts):
+    """new/stored: ticker, date, close. starts: ticker -> first downloaded date.
+    Returns a DataFrame of flags."""
     flags = []
     for ev in yahoo_events:
         t = "VIX" if ev["ticker"] == "^VIX" else ev["ticker"]
@@ -53,11 +55,12 @@ def detect(new, stored, yahoo_events, window_start):
                       "detail": f"{len(g)} re-downloaded day(s) differ from stored closes "
                                 f"(new/stored ≈ {r:.4f}): older stored history is probably unadjusted"})
 
-    before = stored[stored["date"] < window_start].sort_values("date").groupby("ticker").tail(1)
+    st = stored["ticker"].map(starts)
+    before = stored[st.notna() & (stored["date"] < st)].sort_values("date").groupby("ticker").tail(1)
     seq = pd.concat([before[["ticker", "date", "close"]], new[["ticker", "date", "close"]]])
-    seq = seq.sort_values(["ticker", "date"])
+    seq = seq.sort_values(["ticker", "date"]).drop_duplicates(["ticker", "date"], keep="last")
     seq["ratio"] = seq["close"] / seq.groupby("ticker")["close"].shift(1)
-    jumps = seq[(seq["date"] >= window_start) &
+    jumps = seq[(seq["date"] >= seq["ticker"].map(starts)) &
                 ((seq["ratio"] >= C.SPLIT_JUMP_UP) | (seq["ratio"] <= C.SPLIT_JUMP_DOWN))]
     for _, r in jumps.iterrows():
         flags.append({"ticker": r["ticker"], "date": r["date"], "check": "jump",

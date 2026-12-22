@@ -76,6 +76,11 @@ def main():
                 f"Success rate: {dl.success_rate:.1%} (minimum {C.MIN_SUCCESS_RATE:.0%})",
                 f"Rows: {len(dl.prices):,}",
             ])
+            if dl.backfilled:
+                rep.table("Backfilled (gap or no history before this run)",
+                          pd.DataFrame([(t, v["from"] or "no history", v["rows"])
+                                        for t, v in sorted(dl.backfilled.items())],
+                                       columns=["ticker", "downloaded from", "rows"]))
             new_failed = {t: r for t, r in dl.failed.items() if t not in dl.stale}
             if new_failed:
                 rep.table("Failed tickers (not stale before this run)",
@@ -94,10 +99,10 @@ def main():
                 return 1
 
             # ── Split report (flag only) ─────────────────────────────────
+            earliest = pd.Timestamp(min(dl.starts.values())) if dl.starts else dl.start_date
             stored = splits.stored_closes(client, dl.prices["ticker"].unique(),
-                                          dl.start_date - pd.Timedelta(days=14))
-            flags = splits.detect(dl.prices[["ticker", "date", "close"]], stored, dl.splits,
-                                  dl.start_date.date())
+                                          earliest - pd.Timedelta(days=14))
+            flags = splits.detect(dl.prices[["ticker", "date", "close"]], stored, dl.splits, dl.starts)
             rep.table("Possible splits — check before trusting RS", flags,
                       note="Flag only: nothing was adjusted. Fix with your own SQL, then the "
                            "next run re-ranks RS for the re-downloaded days.")

@@ -83,7 +83,40 @@ new = pd.DataFrame({"ticker": ["AAA"] * 3 + ["BBB"] * 3, "date": pd.to_datetime(
                     "close": [50, 51, 52, 100, 101, 50.4]})
 stored = pd.DataFrame({"ticker": ["AAA"] * 3 + ["BBB"] * 3, "date": pd.to_datetime(["2026-12-15", "2026-12-16", "2026-12-17"] * 2).date,
                        "close": [99, 100, 102, 99, 100, 101]})
-f = splits.detect(new, stored, [{"ticker": "AAA", "date": pd.Timestamp("2026-12-16").date(), "ratio": "2:1"}],
-                  pd.Timestamp("2026-12-16").date())
+w0 = pd.Timestamp("2026-12-16").date()
+f = splits.detect(new, stored, [{"ticker": "AAA", "date": w0, "ratio": "2:1"}], {"AAA": w0, "BBB": w0})
 print(f.to_string()); assert set(f.check) == {"yahoo_event", "restated", "jump"}
+
+# ── gap backfill (fake BigQuery + fake Yahoo) ──
+from pipeline import download as D
+class FakeJob:
+    def __init__(self, df): self.df = df
+    def to_dataframe(self): return self.df
+class FakeClient:
+    def query(self, sql):
+        if "SELECT DISTINCT date" in sql:
+            return FakeJob(pd.DataFrame({"date": pd.to_datetime(["2026-12-18","2026-12-17","2026-12-16","2026-12-15","2026-12-14",
+                                                                   "2026-12-11","2026-12-10","2026-12-09","2026-12-08","2026-12-07"]).date}))
+        if "company_profile" in sql:
+            return FakeJob(pd.DataFrame({"ticker": ["SPY", "OLD", "GAP", "NEW", "^VIX"]}))
+        if "MAX(date) AS last_date" in sql:
+            return FakeJob(pd.DataFrame({"ticker": ["SPY", "OLD", "GAP", "VIX"],
+                                         "last_date": pd.to_datetime(["2026-12-18","2026-12-18","2026-01-16","2026-12-18"]).date}))
+        raise AssertionError(sql)
+asked = {}
+def fake_fetch(t, start_ts, end_ts, today, drop):
+    s0 = pd.Timestamp(start_ts, unit="s", tz="UTC").tz_convert("America/New_York").tz_localize(None).normalize()
+    asked[t] = s0.date()
+    d = pd.bdate_range(max(s0, pd.Timestamp("2016-12-01")), "2026-12-21")
+    return pd.DataFrame({"date": d, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 100}), [], None
+D.fetch_ticker = fake_fetch
+D.C.RETRY_PASS_PAUSE_SEC = 0
+r = D.run(FakeClient(), end_date="2026-12-21")
+print("asked starts:", asked); print("backfilled:", r.backfilled); print("stale:", r.stale)
+assert asked["OLD"] == pd.Timestamp("2026-12-14").date() and asked["SPY"] == pd.Timestamp("2026-12-14").date()
+assert asked["GAP"] == pd.Timestamp("2026-01-16").date()
+assert asked["NEW"] <= pd.Timestamp("2016-12-22").date()
+assert set(r.backfilled) == {"GAP", "NEW"} and not r.stale
+assert r.prices[r.prices.ticker == "OLD"].date.min() == pd.Timestamp("2026-12-14").date()
+assert "VIX" in set(r.prices.ticker)
 print("ALL OFFLINE CHECKS PASSED")

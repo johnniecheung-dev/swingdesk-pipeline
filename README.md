@@ -75,7 +75,7 @@ Repo → **Actions → Daily pipeline → Run workflow**:
 1. Choose `dry-run` first. It downloads and reports but writes nothing to BigQuery, and it rebuilds the website from data already stored.
 2. Check the run's Summary page.
 3. Then run `full` once by hand.
-4. Turn on the schedule: edit `.github/workflows/daily.yml` and remove the `#` from the three `schedule` lines. It then runs at 03:00 UTC Tuesday–Saturday: 10:00pm New York after each weekday session in winter, 11:00pm in summer (GitHub schedules are UTC only and don't follow daylight saving). That is 2pm Sydney in summer and 1pm in winter.
+4. The schedule runs at **10:00pm New York, Monday–Friday**, all year (two UTC triggers; only the one matching New York's daylight-saving clock goes ahead). That is 1pm Sydney in the northern summer and 2pm in the northern winter.
 
 The website address is then `https://<your-user>.github.io/<repo>/`.
 

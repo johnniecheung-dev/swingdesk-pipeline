@@ -3,6 +3,8 @@
 Based on script1_download.py, with these changes:
   - no CSV files: returns one DataFrame that goes straight to the upload step
   - re-downloads the last REDOWNLOAD_TRADING_DAYS stored trading days (fix #7)
+  - fills gaps: a ticker whose last stored bar is older than that window is
+    downloaded from its last bar; a ticker with no history gets BACKFILL_NEW_YEARS
   - stops cleanly on weekends and holidays (checks SPY first)
   - drops a bar dated today if the US session has not finished
   - the rate gate runs before every request, retries included
@@ -64,6 +66,8 @@ class DownloadResult:
     start_date: object = None
     latest_date: object = None
     stale: dict = field(default_factory=dict)    # ticker -> last stored date (or None)
+    starts: dict = field(default_factory=dict)   # stored ticker name -> first date downloaded
+    backfilled: dict = field(default_factory=dict)  # ticker -> {"from": last stored date or None, "rows": n}
     message: str = ""
 
     @property
@@ -118,26 +122,6 @@ def fetch_ticker(ticker, start_ts, end_ts, today_ny, drop_today):
     return pd.DataFrame(), [], "max retries exceeded (429)"
 
 
-def _run_pass(tickers, start_ts, end_ts, today_ny, drop_today):
-    frames, splits, failed = [], [], {}
-    done = 0
-    with ThreadPoolExecutor(max_workers=C.MAX_WORKERS) as ex:
-        futs = {ex.submit(fetch_ticker, t, start_ts, end_ts, today_ny, drop_today): t for t in tickers}
-        for fut in as_completed(futs):
-            t = futs[fut]
-            df, sp, err = fut.result()
-            splits += sp
-            if err:
-                failed[t] = err
-            else:
-                df.insert(0, "ticker", "VIX" if t == "^VIX" else t)
-                frames.append(df)
-            done += 1
-            if done % 250 == 0:
-                print(f"   {done}/{len(tickers)} done, {len(failed)} failed so far")
-    return frames, splits, failed
-
-
 def load_universe(client):
     df = client.query(f"""
         SELECT DISTINCT TRIM(ticker) AS ticker
@@ -163,22 +147,40 @@ def recent_stored_dates(client, n):
     return [pd.Timestamp(d) for d in df["date"]]
 
 
-def stale_tickers(client, tickers, since):
-    """Listed tickers with no stored bar on or after `since` (likely delisted or renamed)."""
+def last_stored_bars(client):
+    """Last stored date for every ticker in the price table (all history)."""
     df = client.query(f"""
         SELECT ticker, MAX(date) AS last_date
         FROM `{C.PRICE_TABLE}`
-        WHERE date >= DATE_SUB(CURRENT_DATE(), INTERVAL 400 DAY)
         GROUP BY ticker
     """).to_dataframe()
-    last = dict(zip(df["ticker"], pd.to_datetime(df["last_date"])))
-    out = {}
-    for t in tickers:
-        key = "VIX" if t == "^VIX" else t
-        d = last.get(key)
-        if d is None or d < since:
-            out[t] = None if d is None else d.date()
-    return out
+    return dict(zip(df["ticker"], pd.to_datetime(df["last_date"])))
+
+
+def _key(t):
+    return "VIX" if t == "^VIX" else t
+
+
+def _run_pass(tickers, starts, end_ts, today_ny, drop_today):
+    frames, splits, failed = [], [], {}
+    done = 0
+    with ThreadPoolExecutor(max_workers=C.MAX_WORKERS) as ex:
+        futs = {ex.submit(fetch_ticker, t, int(starts[t].tz_localize(NY).timestamp()),
+                          end_ts, today_ny, drop_today): t for t in tickers}
+        for fut in as_completed(futs):
+            t = futs[fut]
+            df, sp, err = fut.result()
+            splits += [x for x in sp if x["date"] >= starts[t].date()]
+            if err:
+                failed[t] = err
+            else:
+                df = df[df["date"] >= starts[t]]
+                df.insert(0, "ticker", _key(t))
+                frames.append(df)
+            done += 1
+            if done % 250 == 0:
+                print(f"   {done}/{len(tickers)} done, {len(failed)} failed so far")
+    return frames, splits, failed
 
 
 def run(client, end_date=None):
@@ -209,18 +211,37 @@ def run(client, end_date=None):
                                       f"{latest.date()}, already stored.")
 
     tickers = load_universe(client)
+    last = last_stored_bars(client)
     stale_since = stored[min(len(stored), C.STALE_TRADING_DAYS) - 1] if stored else start
-    stale = stale_tickers(client, tickers, stale_since)
+
+    # Each ticker starts at the normal window, or earlier if it has a gap (backfill):
+    #   last stored bar before the window -> from that bar (one day overlap, for the split check)
+    #   no stored bars at all            -> BACKFILL_NEW_YEARS of history
+    starts, backfill = {}, {}
+    for t in tickers:
+        d = last.get(_key(t))
+        if d is None:
+            starts[t] = (today_ny - pd.DateOffset(years=C.BACKFILL_NEW_YEARS)).normalize()
+            backfill[t] = None
+        elif d < start:
+            starts[t] = d.normalize()
+            backfill[t] = d.date()
+        else:
+            starts[t] = start
+    stale_before = {t for t in tickers if last.get(_key(t)) is None or last[_key(t)] < stale_since}
+    if backfill:
+        print(f"Backfilling {len(backfill)} ticker(s) with gaps: "
+              + ", ".join(f"{t} (from {d or 'no history'})" for t, d in sorted(backfill.items())))
 
     print(f"Downloading {len(tickers)} tickers, {C.MAX_WORKERS} workers, "
           f"{C.MIN_INTERVAL}s between requests…")
     t0 = time.time()
-    frames, splits, failed = _run_pass(tickers, start_ts, end_ts, today_ny, drop_today)
-    retry = [t for t in failed if t not in stale]
+    frames, splits, failed = _run_pass(tickers, starts, end_ts, today_ny, drop_today)
+    retry = [t for t in failed if t not in stale_before]
     if retry:
         print(f"Second pass over {len(retry)} failed tickers in {C.RETRY_PASS_PAUSE_SEC}s…")
         time.sleep(C.RETRY_PASS_PAUSE_SEC)
-        f2, s2, failed2 = _run_pass(retry, start_ts, end_ts, today_ny, drop_today)
+        f2, s2, failed2 = _run_pass(retry, starts, end_ts, today_ny, drop_today)
         frames += f2
         splits += s2
         for t in retry:
@@ -231,15 +252,22 @@ def run(client, end_date=None):
     prices = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(
         columns=["ticker", "date", "open", "high", "low", "close", "volume"])
     prices["date"] = pd.to_datetime(prices["date"])
-    prices = prices[prices["date"] >= start].copy()
     for c in ["open", "high", "low", "close"]:
         prices[c] = pd.to_numeric(prices[c], errors="coerce").astype(float)
     prices["volume"] = pd.to_numeric(prices["volume"], errors="coerce").round().astype("Int64")
+
+    # Still stale after this download: listed, but no bar in the last STALE_TRADING_DAYS
+    fresh = set(prices.loc[prices["date"] >= stale_since, "ticker"])
+    stale = {t: (None if last.get(_key(t)) is None else last[_key(t)].date())
+             for t in tickers if _key(t) not in fresh and t in stale_before}
+    rows = prices.groupby("ticker").size()
+    backfilled = {t: {"from": d, "rows": int(rows.get(_key(t), 0))} for t, d in backfill.items()}
     prices["date"] = prices["date"].dt.date
 
-    splits = [s for s in splits if s["date"] >= start.date()]
     res = DownloadResult(status="ok", prices=prices, splits=splits, failed=failed,
                          attempted=len(tickers),
-                         expected=len(tickers) - len([t for t in stale if t in failed]),
+                         expected=len(tickers) - len([t for t in stale_before if t in failed]),
                          start_date=start, latest_date=latest, stale=stale)
+    res.starts = {_key(t): d.date() for t, d in starts.items()}
+    res.backfilled = backfilled
     return res
