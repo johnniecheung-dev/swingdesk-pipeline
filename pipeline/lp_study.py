@@ -1,0 +1,352 @@
+"""Read-only study: how good is the Launch Pad (LP) entry signal, and do the test versions do better?
+
+  python -m pipeline.lp_study
+
+Uses the same prices and indicator code as the 24-month watchlist history (history.series),
+so a signal here is a day the stock was on the watchlist and the rule fired. Nothing is written
+to BigQuery or the website. Tables go to the log / run Summary; every signal day is also saved
+to lp_study_events.csv (uploaded as a run artifact by the workflow).
+
+Outcome of each signal, entering at the NEXT day's open:
+  r5 / r10 / r20   close 5 / 10 / 20 trading days after the signal day vs the entry
+  MFE / MAE        best high / worst low over the next 20 days vs the entry
+  stop             the chandelier stop on the signal day (22-day high − 3 × ATR), kept fixed
+  R                entry − stop. +1R / +2R = high reached entry + 1R / 2R before the low hit the stop
+                   (a day that touches both counts as stopped). Trade R = exit at the stop (or the
+                   open, if it gaps below) when hit, else at the day-20 close, in units of R.
+Signals in the last 20 trading days have no full outcome yet and are left out of the 20-day columns.
+The last HOLDOUT_MONTHS are reported separately as a check that was not looked at when choosing rules.
+"""
+import sys
+
+import numpy as np
+import pandas as pd
+
+from . import breadth as BR
+from . import config as C
+from . import history as H
+from .lp_explain import lp_checks
+from .report import Report
+
+HORIZON = 20
+HOLDOUT_MONTHS = 6
+COOLDOWN = 10
+LOOK_N = 5          # tight bars / base window (same as LP_LOOKBACK_DAYS default)
+
+VARIANTS = {
+    "LP": "current rule (live)",
+    "LP+cd": f"current rule + {COOLDOWN}-bar cool-down",
+    "LP2": "checks 1,2,3,5 + tight bars ≤ 0.75, base ≤ 2.0, ≤ 1.0 ATR above EMA20 today, cool-down",
+    "LP2-loose": "same as LP2 with 0.85 / 2.5 / 1.25",
+    "LP-D": "checks 1,2,3,5 + ≤ 1.25 ATR above EMA20 today (no calm check at all), cool-down",
+}
+OTHER = ["EPR", "BF", "PP"]
+SIGNALS = list(VARIANTS) + OTHER
+LIVE = ["LP", "EPR", "BF", "PP"]
+
+
+def edge_cooldown(raw, cooldown=COOLDOWN):
+    """First day of each run of True, at most one every `cooldown` bars (as the Pine script)."""
+    r = np.asarray(pd.Series(raw).fillna(False).astype(bool))
+    out = np.zeros(len(r), dtype=bool)
+    last = None
+    for i in range(len(r)):
+        if r[i] and not (i > 0 and r[i - 1]) and (cooldown == 0 or last is None or i - last >= cooldown):
+            out[i], last = True, i
+    return out
+
+
+def outcomes(o, h, l, c, stop, i):
+    """Outcome of a signal on bar i (entry at the open of bar i+1)."""
+    n = len(c)
+    res = dict(entry=np.nan, r5=np.nan, r10=np.nan, r20=np.nan, mfe=np.nan, mae=np.nan,
+               risk_pct=np.nan, hit1=np.nan, hit2=np.nan, stopped=np.nan, trade_r=np.nan)
+    if i + 1 >= n or not np.isfinite(o[i + 1]) or o[i + 1] <= 0:
+        return res
+    e = o[i + 1]
+    res["entry"] = e
+    for k in (5, 10, 20):
+        if i + k < n:
+            res[f"r{k}"] = (c[i + k] / e - 1) * 100
+    if i + HORIZON >= n:
+        return res
+    hh, ll = h[i + 1:i + HORIZON + 1], l[i + 1:i + HORIZON + 1]
+    res["mfe"] = (np.nanmax(hh) / e - 1) * 100
+    res["mae"] = (np.nanmin(ll) / e - 1) * 100
+    s = stop[i]
+    if not np.isfinite(s) or s >= e:
+        return res                      # no valid risk (entry at or below the stop)
+    R = e - s
+    res["risk_pct"] = R / e * 100
+    hit1 = hit2 = stopped = False
+    exit_px = c[i + HORIZON]
+    for j in range(i + 1, i + HORIZON + 1):
+        if l[j] <= s:
+            stopped = True
+            exit_px = min(o[j], s) if j > i + 1 else s
+            break
+        hit1 = hit1 or h[j] >= e + R
+        hit2 = hit2 or h[j] >= e + 2 * R
+    res.update(hit1=float(hit1), hit2=float(hit2), stopped=float(stopped), trade_r=(exit_px - e) / R)
+    return res
+
+
+def ticker_rows(cd, ticker, first_day):
+    """One row per watchlist day of this ticker, with every signal flag, its setup numbers and outcome."""
+    t = lp_checks(cd, strings=False)
+    ok = {k: t[f"{k} ok"].to_numpy(bool) for k in "12345"}
+    base = ok["1"] & ok["2"] & ok["3"] & ok["5"]
+    c, e20 = cd["close"], cd["EMA20"]
+    atr50 = cd["TR"].rolling(50, min_periods=50).mean()
+    tight = (cd["TR"].rolling(LOOK_N, min_periods=LOOK_N).mean() / atr50).to_numpy()
+    basew = ((cd["high"].rolling(LOOK_N, min_periods=LOOK_N).max()
+              - cd["low"].rolling(LOOK_N, min_periods=LOOK_N).min()) / atr50).to_numpy()
+    dist = ((c - e20) / cd["ATR"].replace(0, np.nan)).to_numpy()
+    above = (c >= e20).to_numpy()
+    with np.errstate(invalid="ignore"):
+        def lp2(tm, bm, dm):
+            return edge_cooldown(base & (tight <= tm) & (basew <= bm) & above & (dist <= dm))
+        flags = {
+            "LP": cd["new_launch_pad"].to_numpy(bool),
+            "LP+cd": edge_cooldown(cd["launch_pad"]),
+            "LP2": lp2(0.75, 2.0, 1.0),
+            "LP2-loose": lp2(0.85, 2.5, 1.25),
+            "LP-D": edge_cooldown(base & above & (dist <= 1.25)),
+            "EPR": cd["new_epr"].fillna(False).to_numpy(bool),
+            "BF": cd["new_bull_flag"].fillna(False).to_numpy(bool),
+            "PP": cd["new_pocket_pivot"].fillna(False).to_numpy(bool),
+        }
+    if not (flags["LP2"] == t["new_LP2"].to_numpy(bool)).all():
+        raise RuntimeError("LP2 here disagrees with lp_explain; fix lp_study.py")
+    lp_edges = pd.Series(flags["LP"].astype(float))
+    refire = (lp_edges.shift(1).rolling(HORIZON, min_periods=1).max().fillna(0) > 0).to_numpy()
+
+    idx = np.flatnonzero(cd["qualified"].to_numpy(bool) & (cd["date"] >= first_day).to_numpy())
+    if not len(idx):
+        return []
+    o, h, l, cl = (cd[k].to_numpy(float) for k in ("open", "high", "low", "close"))
+    stop = cd["StopLoss"].to_numpy(float)
+    sector = cd["sector"].ffill().bfill()
+    rows = []
+    for i in idx:
+        r = {"date": cd["date"].iat[i].date(), "ticker": ticker, "sector": sector.iat[i] or "Unknown"}
+        r.update({k: bool(v[i]) for k, v in flags.items()})
+        r.update(dist_atr=dist[i], tight=tight[i], base=basew[i], atr_rel=t["4 /avg20"].iat[i],
+                 spread=t["5 spread_%"].iat[i], refire=bool(refire[i]))
+        r.update(outcomes(o, h, l, cl, stop, i))
+        rows.append(r)
+    return rows
+
+
+def compute_events(df, first_day):
+    """df: query_sql result for the whole universe. Returns one row per (watchlist day, ticker)."""
+    df = df.copy()
+    df["date"] = pd.to_datetime(df["date"])
+    for col in ["close", "high", "low", "open", "rs_rating", "rs_rating_3m", "volume", "rs_change_20d_pct"]:
+        if col in df:
+            df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
+    bench = (df[df["ticker"] == C.RS_LINE_BENCHMARK][["date", "close"]]
+             .drop_duplicates("date").set_index("date")["close"].sort_index())
+    first_day = pd.Timestamp(first_day)
+    rs_col = "rs_rating_3m" if C.RS_HORIZON == "3m" else "rs_rating"
+    rows = []
+    for ticker, data in df.groupby("ticker", sort=True):
+        if (ticker == C.RS_LINE_BENCHMARK or len(data) < 60 or (data["sector"] == "Index").any()
+                or not (data.loc[data["date"] >= first_day, rs_col] >= C.RS_THRESHOLD).any()):
+            continue                     # never RS-qualified in the window: can't be on the watchlist
+        cd = H.series(data.sort_values("date"), bench)
+        rows.extend(ticker_rows(cd, ticker, first_day))
+    return pd.DataFrame(rows)
+
+
+# ── summaries ────────────────────────────────────────────────────────────
+def _f(v, d=1, suffix=""):
+    return "" if v is None or not np.isfinite(v) else f"{v:.{d}f}{suffix}"
+
+
+def stats(g, months=None):
+    full = g[g["r20"].notna()]
+    rv = full[full["trade_r"].notna()]
+    out = {
+        "n": len(g),
+        "n 20d": len(full),
+        "avg r5": _f(g["r5"].mean(), 2, "%"),
+        "avg r10": _f(g["r10"].mean(), 2, "%"),
+        "avg r20": _f(full["r20"].mean(), 2, "%"),
+        "median r20": _f(full["r20"].median(), 2, "%"),
+        "win r20": _f((full["r20"] > 0).mean() * 100 if len(full) else np.nan, 0, "%"),
+        "avg MFE": _f(full["mfe"].mean(), 1, "%"),
+        "avg MAE": _f(full["mae"].mean(), 1, "%"),
+        "stop hit": _f(rv["stopped"].mean() * 100 if len(rv) else np.nan, 0, "%"),
+        "+1R first": _f(rv["hit1"].mean() * 100 if len(rv) else np.nan, 0, "%"),
+        "+2R first": _f(rv["hit2"].mean() * 100 if len(rv) else np.nan, 0, "%"),
+        "avg trade R": _f(rv["trade_r"].mean(), 2),
+        "risk %": _f(rv["risk_pct"].median(), 1, "%"),
+    }
+    if months:
+        out = {"per month": _f(len(g) / months, 1), **out}
+    return out
+
+
+def compare_table(ev, months):
+    rows = []
+    for name in SIGNALS:
+        rows.append({"signal": name, **stats(ev[ev[name]], months)})
+    rows.append({"signal": "all watchlist days", "per month": "", **stats(ev, None)})
+    rows.append({"signal": "watchlist days, no live signal", "per month": "", **stats(ev[~ev[LIVE].any(axis=1)], None)})
+    return pd.DataFrame(rows)
+
+
+def bucket_table(ev, col, bins, labels):
+    b = pd.cut(ev[col], bins=bins, labels=labels, right=True)
+    rows = []
+    for lab in labels:
+        g = ev[b == lab]
+        s = stats(g)
+        rows.append({col: lab, **{k: s[k] for k in ("n", "n 20d", "avg r20", "win r20", "stop hit",
+                                                     "+1R first", "avg trade R")}})
+    g = ev[ev[col].isna()]
+    if len(g):
+        s = stats(g)
+        rows.append({col: "n/a", **{k: s[k] for k in ("n", "n 20d", "avg r20", "win r20", "stop hit",
+                                                       "+1R first", "avg trade R")}})
+    return pd.DataFrame(rows)
+
+
+def group_table(ev, col, top=None):
+    rows = []
+    keys = ev[col].fillna("unknown").value_counts()
+    if top:
+        keys = keys.head(top)
+    for k in keys.index:
+        s = stats(ev[ev[col].fillna("unknown") == k])
+        rows.append({col: k, **{c: s[c] for c in ("n", "n 20d", "avg r20", "win r20", "stop hit",
+                                                   "+1R first", "avg trade R")}})
+    return pd.DataFrame(rows)
+
+
+def variant_by(ev, col):
+    rows = []
+    for name in list(VARIANTS):
+        g = ev[ev[name]]
+        r = {"signal": name}
+        for k in sorted(ev[col].fillna("unknown").unique()):
+            s = stats(g[g[col].fillna("unknown") == k])
+            r[f"{k}: n"] = s["n 20d"]
+            r[f"{k}: avg R"] = s["avg trade R"]
+        rows.append(r)
+    return pd.DataFrame(rows)
+
+
+def report(rep, ev, today, first_day, holdout_start):
+    ev = ev.copy()
+    d = pd.to_datetime(ev["date"])
+    insample = ev[d < holdout_start]
+    holdout = ev[d >= holdout_start]
+    m_all = max(1.0, (today - first_day).days / 30.44)
+    m_in = max(1.0, (holdout_start - first_day).days / 30.44)
+    m_out = max(1.0, (today - holdout_start).days / 30.44)
+
+    rep.table("Rules compared", pd.DataFrame(
+        [{"signal": k, "rule": v} for k, v in VARIANTS.items()]
+        + [{"signal": k, "rule": "live signal (for comparison)"} for k in OTHER]))
+    rep.table(f"All {m_all:.0f} months ({first_day.date()} → {today.date()})", compare_table(ev, m_all))
+    rep.table(f"First {m_in:.0f} months (use these to choose)", compare_table(insample, m_in))
+    rep.table(f"Last {m_out:.0f} months (hold-out: check only)", compare_table(holdout, m_out))
+
+    lp = insample[insample["LP"]]
+    note = "Current LP signals, first part only (hold-out excluded)."
+    rep.table("Current LP by distance above EMA20 on the signal day (× ATR)",
+              bucket_table(lp, "dist_atr", [-np.inf, 0.5, 1.0, 1.25, 1.5, 2.0, np.inf],
+                           ["≤0.5", "0.5–1.0", "1.0–1.25", "1.25–1.5", "1.5–2.0", ">2.0"]), note=note)
+    rep.table("Current LP by tight bars (5-day avg range ÷ 50-day ATR)",
+              bucket_table(lp, "tight", [-np.inf, 0.75, 0.85, 1.0, 1.2, np.inf],
+                           ["≤0.75", "0.75–0.85", "0.85–1.0", "1.0–1.2", ">1.2"]), note=note)
+    rep.table("Current LP by base (5-day high − low ÷ 50-day ATR)",
+              bucket_table(lp, "base", [-np.inf, 2.0, 2.5, 3.0, 4.0, np.inf],
+                           ["≤2.0", "2.0–2.5", "2.5–3.0", "3.0–4.0", ">4.0"]), note=note)
+    rep.table("Current LP by ATR% ÷ its prior 20-day average",
+              bucket_table(lp, "atr_rel", [-np.inf, 0.8, 0.9, 1.0, 1.15, np.inf],
+                           ["≤0.8", "0.8–0.9", "0.9–1.0", "1.0–1.15", ">1.15"]), note=note)
+    rep.table("Current LP by EMA10–EMA20 spread (% of price)",
+              bucket_table(lp, "spread", [-np.inf, 1.0, 2.0, 3.0, np.inf],
+                           ["≤1%", "1–2%", "2–3%", ">3%"]), note=note)
+    rep.table("Current LP: first signal vs repeat within 20 bars",
+              group_table(lp.assign(refire=lp["refire"].map({True: "repeat", False: "first"})), "refire"),
+              note=note)
+    rep.table("Current LP by market regime", group_table(lp, "regime"), note=note)
+    rep.table("Current LP by days to next earnings", group_table(lp, "earn_bucket"), note=note)
+    rep.table("Current LP by sector (12 largest)", group_table(lp, "sector", top=12), note=note)
+    rep.table("Each version by market regime (first part): trades with a 20-day outcome, avg trade R",
+              variant_by(insample, "regime"))
+
+
+def earn_bucket(ev):
+    days = (pd.to_datetime(ev["earnings"]) - pd.to_datetime(ev["date"])).dt.days
+    return np.select([days.isna(), days <= 7, days <= 28], ["unknown", "≤7 days", "8–28 days"], "29+ days")
+
+
+def main(argv):
+    from google.cloud import bigquery
+    client = bigquery.Client(project=C.PROJECT)
+    rep = Report()
+    today = pd.Timestamp.now(tz="America/New_York").tz_localize(None).normalize()
+    df, first_day = H.query_prices(client, today)            # same query as the watchlist backfill
+    holdout_start = (today - pd.DateOffset(months=HOLDOUT_MONTHS)).normalize()
+    ev = compute_events(df, first_day)
+    del df
+    if ev.empty:
+        rep.section("LP study", ["No watchlist days found."])
+        rep.write()
+        return 0
+
+    try:
+        ev = H.add_earnings(client, ev)
+    except Exception as e:  # report and carry on without earnings
+        rep.warning(f"Earnings lookup failed: {e}")
+        ev["earnings"] = None
+    ev["earn_bucket"] = earn_bucket(ev)
+
+    try:
+        raw = client.query(BR.q1_sql(f"{today:%Y-%m-%d}")).to_dataframe()
+        raw, _ = BR.drop_partial_last_day(raw)
+        b = BR.daily_breadth(raw)
+        reg = BR._confirm_regime(BR._classify_regime(b), C.REGIME_CONFIRM_DAYS)
+        regmap = dict(zip(b["date"].dt.date, reg))
+    except Exception as e:
+        rep.warning(f"Market regime lookup failed: {e}")
+        regmap = {}
+    ev["regime"] = ev["date"].map(regmap).fillna("unknown")
+
+    # does the rebuilt LP match what the watchlist history table recorded?
+    try:
+        wl = client.query(f"""SELECT DISTINCT date, ticker FROM `{H.TABLE}`
+                              WHERE date >= DATE '{first_day:%Y-%m-%d}' AND signal_today LIKE '%LP%'"""
+                          ).to_dataframe()
+        stored = set(zip(pd.to_datetime(wl["date"]).dt.date, wl["ticker"]))
+        rebuilt = set(zip(ev.loc[ev["LP"], "date"], ev.loc[ev["LP"], "ticker"]))
+        match = [f"LP signals in watchlist_daily: {len(stored):,}; rebuilt here: {len(rebuilt):,}; "
+                 f"in both: {len(stored & rebuilt):,}. Small differences are expected on live days "
+                 "(the live page starts its EMAs at a different date)."]
+    except Exception as e:
+        match = [f"Could not compare with watchlist_daily: {e}"]
+
+    rep.section("LP study", [
+        f"Watchlist days {first_day.date()} → {today.date()}: {len(ev):,} stock-days, "
+        f"{ev['ticker'].nunique():,} stocks, {ev['date'].nunique():,} trading days.",
+        f"Hold-out starts {holdout_start.date()} (last {HOLDOUT_MONTHS} months).",
+        "Entry at the next day's open; returns are close-to-entry; R uses the chandelier stop "
+        "on the signal day, kept fixed for 20 days. A day touching both stop and target counts as stopped.",
+        *match,
+    ])
+    report(rep, ev, today, first_day, holdout_start)
+
+    keep = ev[ev[SIGNALS].any(axis=1)]
+    keep.to_csv("lp_study_events.csv", index=False)
+    rep.section("Files", [f"lp_study_events.csv: {len(keep):,} signal days (run artifact)."])
+    rep.write()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

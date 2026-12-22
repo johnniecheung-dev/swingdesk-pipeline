@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "full = download + upload + website; site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published"
+        description: "full = download + upload + website; site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published; lp-study = read-only, measure Launch Pad quality over 24 months, nothing published"
         type: choice
-        options: [full, site-only, dry-run, watchlist-backfill, lp-explain]
+        options: [full, site-only, dry-run, watchlist-backfill, lp-explain, lp-study]
         default: full
       ticker:
         description: "lp-explain only: ticker, e.g. AZTA"
@@ -91,6 +91,7 @@ jobs:
         run: |
           case "$MODE" in
             lp-explain) python -m pipeline.lp_explain "$LPX_TICKER" "$LPX_FROM" "$LPX_TO"; exit 0 ;;
+            lp-study)   python -m pipeline.lp_study; exit 0 ;;
             site-only) python run_daily.py --site-only ;;
             dry-run)   python run_daily.py --no-write-bq ;;
             watchlist-backfill) python run_daily.py --site-only --backfill-watchlist ;;
@@ -99,6 +100,13 @@ jobs:
           if [ -f docs/data.json ] && [ -f docs/watchlist_data.js ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode == 'lp-study'
+        with:
+          name: lp-study-events
+          path: lp_study_events.csv
+          if-no-files-found: ignore
 
       - uses: actions/upload-pages-artifact@v3
         if: steps.pipeline.outputs.publish == 'true'

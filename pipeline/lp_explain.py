@@ -17,7 +17,7 @@ from . import watchlist as W
 from .report import Report
 
 
-def lp_checks(cd):
+def lp_checks(cd, strings=True):
     """cd: one stock's series from history.series(). Returns every LP check with its numbers.
     Mirrors watchlist._lp line by line; explain() checks the result equals _lp."""
     n = C.LP_LOOKBACK_DAYS
@@ -62,8 +62,9 @@ def lp_checks(cd):
     out[oks] = out[oks].fillna(False).astype(bool)
     out["LP"] = out[oks].all(axis=1)
     out["new_LP"] = out["LP"] & ~out["LP"].shift(1, fill_value=False)
-    out["failing"] = out[oks].apply(lambda r: ",".join(k[0] for k in oks if not r[k]) or "-", axis=1)
-    lp2_checks(cd, out)
+    if strings:
+        out["failing"] = out[oks].apply(lambda r: ",".join(k[0] for k in oks if not r[k]) or "-", axis=1)
+    lp2_checks(cd, out, strings)
     return out
 
 
@@ -75,7 +76,7 @@ LP2_TODAY_DIST = 1.0    # today: close ≥ EMA20 and ≤ x ATR above it
 LP2_COOLDOWN = 10       # bars between LP2 signals
 
 
-def lp2_checks(cd, out):
+def lp2_checks(cd, out, strings=True):
     """Adds LP2 columns to `out`: checks 1, 2, 3, 5 kept, check 4 replaced by T, B and D."""
     n = C.LP_LOOKBACK_DAYS
     tr, c, e20 = cd["TR"], cd["close"], cd["EMA20"]
@@ -90,7 +91,8 @@ def lp2_checks(cd, out):
     out["D ok"] = ((c >= e20) & (dist <= LP2_TODAY_DIST)).fillna(False)
     oks = ["1 ok", "2 ok", "3 ok", "5 ok", "T ok", "B ok", "D ok"]
     out["LP2"] = out[oks].all(axis=1)
-    out["LP2_failing"] = out[oks].apply(lambda r: ",".join(k[0] for k in oks if not r[k]) or "-", axis=1)
+    if strings:
+        out["LP2_failing"] = out[oks].apply(lambda r: ",".join(k[0] for k in oks if not r[k]) or "-", axis=1)
     edge = (out["LP2"] & ~out["LP2"].shift(1, fill_value=False)).values
     fired, last = np.zeros(len(edge), dtype=bool), None
     for i, e in enumerate(edge):
