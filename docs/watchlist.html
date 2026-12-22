@@ -46,6 +46,11 @@ nav.pages a[aria-current="page"] { color: var(--text-primary); background: var(-
 header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 header.top h1 { font-size: 20px; margin: 0; }
 header.top .meta { color: var(--text-secondary); font-size: 13px; }
+.daypick { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; }
+.daypick select { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 7px; padding: 3px 6px; }
+.daypick[hidden] { display: none; }
+.histnote { font-size: 12px; color: var(--text-secondary); margin: -4px 0 10px; }
+.histnote[hidden] { display: none; }
 button.theme { background: none; border: 1px solid var(--border); color: var(--text-secondary); border-radius: 6px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12px; margin-left: 10px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
@@ -147,10 +152,11 @@ td.muted, .muted { color: var(--text-secondary); }
   <nav class="pages"><a href="index.html">Market breadth</a><a href="watchlist.html" aria-current="page">Watchlist</a></nav>
   <header class="top">
     <h1 id="title">Watchlist</h1>
-    <div class="meta"><span id="criteria"></span>
+    <div class="meta"><label class="daypick" id="daypick" hidden>Day <select id="day" aria-label="Watchlist day"></select></label><span id="criteria"></span>
       <button class="theme" id="themeBtn" type="button">Light / dark</button></div>
   </header>
 
+  <div class="histnote" id="histnote" hidden></div>
   <section class="tiles" id="tiles"></section>
 
   <div class="layout" id="layout">
@@ -200,7 +206,7 @@ const SIG = {
   BF:  { name: 'Bull Flag',           v: '--s5', key: 'bf'  },
   PP:  { name: 'Pocket Pivot',        v: '--s3', key: 'pp'  },
 };
-const ASOF = new Date(WL.asof + 'T00:00:00');
+let ASOF = new Date(WL.asof + 'T00:00:00');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const f1 = v => v == null ? '—' : v.toFixed(1);
 const f2 = v => v == null ? '—' : v.toFixed(2);
@@ -212,13 +218,27 @@ const sigs = s => (s || '').split('+').filter(Boolean);
 const pills = (list, faint) => list.map(k => `<span class="pill${faint ? ' faint' : ''}" title="${SIG[k]?.name || k}"><i style="background:var(${SIG[k]?.v || '--axis'})"></i>${k}</span>`).join('');
 const daysTo = s => s ? Math.round((new Date(s + 'T00:00:00') - ASOF) / 864e5) : null;
 
-const ROWS = WL.rows.map(r => ({ ...r, today: sigs(r.Signal_today), recent: sigs(r.Signal), eDays: daysTo(r.Earnings) }));
-const BY = Object.fromEntries(ROWS.map(r => [r.Ticker, r]));
+let ROWS = [], BY = {};
+let HIST = null;          // null = today's live list; otherwise {asof, rows} for a past day
+const CH = {};            // past-day charts, loaded per stock on demand (charts/<TICKER>.json)
+function setRows(rows, asof) {
+  ASOF = new Date(asof + 'T00:00:00');
+  ROWS = rows.map(r => ({ ...r, today: sigs(r.Signal_today), recent: sigs(r.Signal), eDays: daysTo(r.Earnings) }));
+  BY = Object.fromEntries(ROWS.map(r => [r.Ticker, r]));
+}
+setRows(WL.rows, WL.asof);
 
 // ── header + tiles ────────────────────────────────────────
-document.getElementById('title').textContent = 'Watchlist — ' + fmtDate(WL.asof);
-document.getElementById('criteria').textContent =
-  `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}`;
+function renderHead() {
+  const asof = HIST ? HIST.asof : WL.asof;
+  document.getElementById('title').textContent = 'Watchlist — ' + fmtDate(asof) + (HIST ? ' (history)' : '');
+  document.getElementById('criteria').textContent =
+    `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}`;
+  const note = document.getElementById('histnote');
+  note.hidden = !HIST;
+  note.textContent = HIST ? `Showing the list as it stood on ${fmtDate(asof)}. Charts run to today; the dashed line marks ${fmtDate(asof)}, so what happened next is to its right. Earnings = next date after that day.` : '';
+}
+renderHead();
 
 let filt = { sig: null, q: '', sector: '' };
 function renderTiles() {
@@ -251,8 +271,12 @@ let VIEW = [];
 let SEL = null;
 
 const secSel = document.getElementById('sector');
-secSel.innerHTML = '<option value="">All sectors</option>' +
-  [...new Set(ROWS.map(r => r.Sector).filter(Boolean))].sort().map(s => `<option>${esc(s)}</option>`).join('');
+function fillSectors() {
+  const secs = [...new Set(ROWS.map(r => r.Sector).filter(Boolean))].sort();
+  if (filt.sector && !secs.includes(filt.sector)) filt.sector = '';
+  secSel.innerHTML = '<option value="">All sectors</option>' + secs.map(s => `<option${s === filt.sector ? ' selected' : ''}>${esc(s)}</option>`).join('');
+}
+fillSectors();
 
 function renderList() {
   const q = filt.q.toLowerCase();
@@ -345,10 +369,27 @@ const LEGEND = [
 ];
 
 function renderStock() {
-  const r = BY[SEL], C = WL.charts[SEL];
-  if (!r || !C) return;
-  const N = C.d.length, S = RANGE ? Math.max(0, N - RANGE) : 0;
-  const L = N - 1, prev = C.c[L - 1];
+  const r = BY[SEL];
+  if (!r) return;
+  const C = HIST ? CH[SEL] : WL.charts[SEL];
+  if (!C) {
+    if (!HIST) return;
+    const want = SEL, host = document.getElementById('panels');
+    document.getElementById('sh').textContent = SEL;
+    document.getElementById('stats').innerHTML = '';
+    host.innerHTML = '<div class="muted" style="padding:40px 0;text-align:center">Loading chart…</div>';
+    fetch('charts/' + encodeURIComponent(SEL) + '.json').then(x => x.ok ? x.json() : Promise.reject())
+      .then(j => { CH[want] = j; if (SEL === want) renderStock(); })
+      .catch(() => { if (SEL === want) host.innerHTML = '<div class="muted" style="padding:40px 0;text-align:center">Chart not available for this stock.</div>'; });
+    return;
+  }
+  const N = C.d.length;
+  let L = N - 1, S = RANGE ? Math.max(0, N - RANGE) : 0;
+  if (HIST) {   // stats as of the picked day; chart from ~6 months before it to today
+    L = 0; while (L + 1 < N && C.d[L + 1] <= HIST.asof) L++;
+    S = Math.max(0, L - (RANGE || 126));
+  }
+  const LE = N - 1, prev = C.c[L - 1];
   const chg = prev ? (C.c[L] / prev - 1) * 100 : null;
 
   document.getElementById('sh').innerHTML =
@@ -445,7 +486,7 @@ function renderStock() {
           k++;
         }
       }
-      ends = [[C.c[L], '--text-primary', px], [C.stop[L], '--text-secondary', px]];
+      ends = [[C.c[LE], '--text-primary', px], [C.stop[LE], '--text-secondary', px]];
       // earnings marker: on its bar if inside the view, otherwise pinned at the right edge
       if (r.Earnings) {
         const ei = C.d.indexOf(r.Earnings);
@@ -461,7 +502,7 @@ function renderStock() {
     if (p.id === 'rs') {
       refs = [[90, '']];
       g += `<path d="${linePath(C.rsr, S, N, X, Y)}" fill="none" stroke="var(--text-primary)" stroke-width="1.5"/>`;
-      ends = [[C.rsr[L], '--text-primary', v => Math.round(v)]];
+      ends = [[C.rsr[LE], '--text-primary', v => Math.round(v)]];
     }
     if (p.id === 'rsl') {
       for (let i = S; i < N - 1; i++) {
@@ -491,7 +532,7 @@ function renderStock() {
       }
       g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${z}" y2="${z}" stroke="var(--axis)"/>`;
       g += `<path d="${linePath(C.atrx5, S, N, X, Y)}" fill="none" stroke="var(--text-primary)" stroke-width="1.5" stroke-dasharray="5 3"/>`;
-      ends = [[C.atrx[L], '--text-primary', v => sgn(v, 2, '×')]];
+      ends = [[C.atrx[LE], '--text-primary', v => sgn(v, 2, '×')]];
     }
     if (p.id === 'atr20') {
       refs = [[1, ''], [2, '']];
@@ -502,29 +543,33 @@ function renderStock() {
         g += `<rect x="${X(i) - bw / 2}" y="${Math.min(y, z)}" width="${bw}" height="${Math.max(0.5, Math.abs(y - z))}" fill="var(${a20c(v)})" fill-opacity=".7"/>`;
       }
       g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${z}" y2="${z}" stroke="var(--axis)"/>`;
-      ends = [[C.a20[L], a20c(C.a20[L]), v => sgn(v, 2, '×')]];
+      ends = [[C.a20[LE], a20c(C.a20[LE]), v => sgn(v, 2, '×')]];
     }
     if (p.id === 'atrp') {
       refs = [[WL.criteria.atr, 'filter ' + WL.criteria.atr + '%']];
       g += `<path d="${linePath(C.atrp, S, N, X, Y)}" fill="none" stroke="var(--s2)" stroke-width="1.5"/>`;
       g += `<path d="${linePath(C.atrp5, S, N, X, Y)}" fill="none" stroke="var(--text-primary)" stroke-width="1.5" stroke-dasharray="5 3"/>`;
-      ends = [[C.atrp[L], '--s2', v => v.toFixed(2) + '%']];
+      ends = [[C.atrp[LE], '--s2', v => v.toFixed(2) + '%']];
     }
     if (p.id === 'rsi') {
       refs = [[70, '70'], [53, 'EPR dip 53'], [30, '30']];
       g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(50)}" y2="${Y(50)}" stroke="var(--axis)"/>`;
       g += `<path d="${linePath(C.rsi, S, N, X, Y)}" fill="none" stroke="var(--s3)" stroke-width="1.5"/>`;
-      ends = [[C.rsi[L], '--s3', v => v.toFixed(1)]];
+      ends = [[C.rsi[LE], '--s3', v => v.toFixed(1)]];
     }
     if (p.id === 'dist') {
       g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--axis)"/>`;
       g += `<path d="${linePath(C.d200, S, N, X, Y)}" fill="none" stroke="var(--s7)" stroke-width="1.5"/>`;
       g += `<path d="${linePath(C.d50, S, N, X, Y)}" fill="none" stroke="var(--s2)" stroke-width="1.5"/>`;
-      ends = [[C.d50[L], '--s2', v => sgn(v)], [C.d200[L], '--s7', v => sgn(v)]];
+      ends = [[C.d50[LE], '--s2', v => sgn(v)], [C.d200[LE], '--s7', v => sgn(v)]];
     }
     if (isLast) for (const i of mticks) {
       const d = new Date(C.d[i] + 'T00:00:00');
       g += `<text x="${X(i) - stp / 2}" y="${H - 5}" text-anchor="middle">${d.toLocaleDateString('en-US', { month: 'short' })}${d.getMonth() === 0 ? ' ' + d.getFullYear() : ''}</text>`;
+    }
+    if (HIST && L < LE) {
+      g += `<line x1="${X(L)}" x2="${X(L)}" y1="${top}" y2="${top + ih}" stroke="var(--text-primary)" stroke-dasharray="4 3" stroke-width="1.2"/>`;
+      if (p.id === 'price') g += `<text x="${X(L) + 4}" y="${top + 10}" style="font-weight:600;fill:var(--text-primary);paint-order:stroke;stroke:var(--surface);stroke-width:3px">${esc(fmtDate(HIST.asof))}</text>`;
     }
     for (const [v, lbl] of refs) {
       g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--axis)" stroke-dasharray="4 3"/>`;
@@ -545,7 +590,7 @@ function renderStock() {
   const tip = document.getElementById('tip');
   const move = (ev, el) => {
     const rc = el.getBoundingClientRect();
-    const i = Math.max(S, Math.min(L, S + Math.floor((ev.clientX - rc.left - m.l) / stp)));
+    const i = Math.max(S, Math.min(LE, S + Math.floor((ev.clientX - rc.left - m.l) / stp)));
     for (const h of hovers) { const x = h.querySelector('.xh'); x.setAttribute('x1', X(i)); x.setAttribute('x2', X(i)); x.setAttribute('visibility', 'visible'); }
     const pc = i > 0 ? (C.c[i] / C.c[i - 1] - 1) * 100 : null;
     const day = Object.entries(SIG).filter(([, s]) => SETS[s.key].has(i)).map(([k]) => k);
@@ -584,7 +629,7 @@ function renderSectors() {
 }
 
 document.getElementById('foot').textContent =
-  'Prototype built from watchlist.csv and watchlist_charts.csv. "Last 5d" shows signals from the previous 4 sessions. ⚑ = earnings within 7 days. Keys: ↑/↓ or j/k to step through stocks. Drag the divider between the list and the chart to resize; double-click it to switch between narrow and normal.' +
+  'Updated automatically after each US trading day. Use the Day menu to see the list on any of the last 24 months. "Last 5d" shows signals from the previous 4 sessions. ⚑ = earnings within 7 days. Keys: ↑/↓ or j/k to step through stocks. Drag the divider between the list and the chart to resize; double-click it to switch between narrow and normal.' +
   (WL.dup.length ? ` Data note: ${WL.dup.join(', ')} had every day duplicated in the source data; duplicates were removed here, but its indicators were calculated on the duplicated rows and may be off.` : '');
 
 try { const t = localStorage.getItem('mbd-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -632,6 +677,29 @@ split.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); curW = setW(curW + (e.key === 'ArrowLeft' ? -20 : 20), true); }
 });
 addEventListener('hashchange', () => { const t = decodeURIComponent(location.hash.slice(1)).toUpperCase(); if (t !== SEL && BY[t]) select(t, true); });
+
+function showDay() {
+  renderHead(); fillSectors(); renderTiles(); renderList(); renderSectors();
+  const keep = SEL && BY[SEL] ? SEL : VIEW[0]?.Ticker;
+  if (keep) select(keep, true);
+  else { SEL = null; ['sh', 'sdesc', 'stats', 'panels'].forEach(id => document.getElementById(id).innerHTML = ''); }
+}
+const daySel = document.getElementById('day');
+fetch('history/dates.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(H => {
+  const dates = (H.dates || []).filter(d => d !== WL.asof);
+  if (!dates.length) return;
+  daySel.innerHTML = `<option value="">Today · ${esc(fmtDate(WL.asof))}</option>` +
+    dates.map(d => `<option value="${d}">${esc(fmtDate(d))}</option>`).join('');
+  document.getElementById('daypick').hidden = false;
+}).catch(() => {});
+daySel.addEventListener('change', () => {
+  const d = daySel.value;
+  if (!d) { HIST = null; setRows(WL.rows, WL.asof); showDay(); return; }
+  fetch('history/' + d + '.json').then(x => x.ok ? x.json() : Promise.reject()).then(j => {
+    if (daySel.value !== d) return;
+    HIST = j; setRows(j.rows, j.asof); showDay();
+  }).catch(() => alert('Could not load the list for ' + d));
+});
 
 renderTiles();
 renderList();

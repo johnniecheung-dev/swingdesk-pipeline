@@ -10,6 +10,7 @@ If any step fails, the website files are left untouched, so breadth and watchlis
 always stay on the same date.
 """
 import argparse
+import json
 import os
 import sys
 import tempfile
@@ -18,7 +19,7 @@ import pandas as pd
 from google.cloud import bigquery
 
 from pipeline import config as C
-from pipeline import breadth, download, splits, upload, watchlist
+from pipeline import breadth, download, history, splits, upload, watchlist
 from pipeline.report import Report
 
 
@@ -35,10 +36,11 @@ def duplicate_tickers(client):
 
 def write_site(files):
     """Write all website files, or none: each goes to a temp file first, then is swapped in."""
-    os.makedirs(C.SITE_DIR, exist_ok=True)
     temps = []
     for name, text in files.items():
-        fd, tmp = tempfile.mkstemp(dir=C.SITE_DIR, prefix=".tmp-")
+        folder = os.path.dirname(os.path.join(C.SITE_DIR, name))
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".tmp-")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         temps.append((tmp, os.path.join(C.SITE_DIR, name)))
@@ -51,6 +53,8 @@ def main():
     ap.add_argument("--no-write-bq", action="store_true")
     ap.add_argument("--site-only", action="store_true")
     ap.add_argument("--end-date", default=None, help="YYYY-MM-DD; default today (New York)")
+    ap.add_argument("--backfill-watchlist", action="store_true",
+                    help=f"rebuild the last {C.WL_HISTORY_MONTHS} months of watchlist_daily from stored prices")
     args = ap.parse_args()
 
     rep = Report()
@@ -150,7 +154,7 @@ def main():
         rep.section("Breadth", lines)
 
         # ── 4. Watchlist ─────────────────────────────────────────────────
-        w_js, w_sum = watchlist.run(client, end_date, set(dups["ticker"]) if not dups.empty else set())
+        w_js, w_sum, w_rows = watchlist.run(client, end_date, set(dups["ticker"]) if not dups.empty else set())
         rep.section("Watchlist", [f"{k}: {v}" for k, v in w_sum.items()])
         if w_sum["earnings_missing"]:
             rep.warning("No upcoming earnings date found for: " + ", ".join(w_sum["earnings_missing"]))
@@ -163,10 +167,32 @@ def main():
             rep.write()
             return 1
 
+        # ── 4b. Historical watchlist ─────────────────────────────────────
+        day = pd.Timestamp(w_sum["date"])
+        if args.no_write_bq:
+            rep.section("Watchlist history", ["Today's list not saved (--no-write-bq)."])
+        else:
+            n = history.save_live(client, w_rows, day)
+            rep.section("Watchlist history", [f"Saved {n} rows for {w_sum['date']} to watchlist_daily."])
+        if args.backfill_watchlist:
+            n_rows, n_days, series = history.backfill(client, day)
+            rep.section("Watchlist history backfill",
+                        [f"Rebuilt {n_rows:,} rows over {n_days} trading days "
+                         f"(last {C.WL_HISTORY_MONTHS} months) into watchlist_daily."])
+        since = (day - pd.DateOffset(months=C.WL_HISTORY_MONTHS) - pd.Timedelta(days=10)).normalize()
+        table_rows = history.read_table(client, since)
+        if not args.backfill_watchlist:
+            need = set(table_rows["ticker"]) | {r["Ticker"] for r in w_rows}
+            prices, first_day = history.query_prices(client, day)
+            _, series = history.compute_all(prices, first_day, only=need)
+        h_files, n_charts = history.site_files(table_rows, w_rows, w_sum["date"], series)
+        n_days = len(json.loads(h_files["history/dates.json"])["dates"])
+        rep.section("Watchlist history files", [f"{n_days} days, {n_charts} stock charts."])
+
         # ── 5. Website files (all or nothing) ────────────────────────────
-        write_site({"data.json": b_json, "watchlist_data.js": w_js})
-        rep.section("Website", [f"Updated {C.SITE_DIR}/data.json and {C.SITE_DIR}/watchlist_data.js "
-                                f"for {b_sum['date']}."])
+        write_site({"data.json": b_json, "watchlist_data.js": w_js, **h_files})
+        rep.section("Website", [f"Updated {C.SITE_DIR}/data.json, {C.SITE_DIR}/watchlist_data.js and "
+                                f"the watchlist history for {b_sum['date']}."])
         rep.write()
         return 0
 

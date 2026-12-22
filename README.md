@@ -38,6 +38,7 @@ Possible splits are also appended to the BigQuery table `market_data.split_flags
 | `pipeline/splits.py` | Split report |
 | `pipeline/breadth.py` | Breadth v2.8 logic, without the PNG |
 | `pipeline/watchlist.py` | Watchlist logic, without the PDF |
+| `pipeline/history.py` | Historical watchlist: `watchlist_daily` table, 24-month rebuild, Day menu files |
 | `docs/` | The website: `index.html` (breadth) and `watchlist.html` |
 | `.github/workflows/daily.yml` | The schedule |
 | `tests/test_offline.py` | Checks on made-up data; needs no BigQuery or Yahoo |
@@ -78,6 +79,16 @@ Repo → **Actions → Daily pipeline → Run workflow**:
 4. The schedule runs at **10:00pm New York, Monday–Friday**, all year (two UTC triggers; only the one matching New York's daylight-saving clock goes ahead). That is 1pm Sydney in the northern summer and 2pm in the northern winter.
 
 The website address is then `https://<your-user>.github.io/<repo>/`.
+
+## Historical watchlist (Day menu)
+
+- Every run saves that day's watchlist to the BigQuery table `market_data.watchlist_daily` (source = `live`).
+- **One-off:** Actions → Daily pipeline → Run workflow → **watchlist-backfill** rebuilds the last 24 months
+  from stored prices (source = `backfill`; days with live rows are kept). Re-run it any time, e.g. after
+  fixing price data; it replaces only the backfill rows.
+- The watchlist page gets a **Day** menu. A past day shows that day's list; clicking a stock shows its chart
+  to today with a dashed line on the chosen day. Past earnings dates come from `historical_earnings`.
+- Rebuilt days use today's rules over stored prices, so they can differ slightly from what the live page showed.
 
 ## Private repository
 

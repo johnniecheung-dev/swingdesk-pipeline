@@ -82,6 +82,7 @@ assert Q1_LOOKBACK_DAYS - (DISPLAY_DAYS + WARMUP_DAYS) >= int(NH_PERIOD * 1.45) 
 WL_QUERY_DAYS        = 1000  # calendar days pulled from BigQuery
 WL_COMPUTE_MONTHS    = 24
 WL_DISPLAY_MONTHS    = 6
+WL_HISTORY_MONTHS    = 24           # historical watchlist (date picker) look-back
 RS_THRESHOLD         = 92
 RS_HORIZON           = "standard"   # "standard" = rs_rating | "3m" = rs_rating_3m
 RS_LINE_BENCHMARK    = "SPY"

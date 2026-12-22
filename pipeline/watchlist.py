@@ -354,4 +354,4 @@ def run(client, end_date, dup_tickers=()):
     summary = {"date": check_date.strftime("%Y-%m-%d"), "qualified": len(rows),
                "tickers": " ".join(sorted(r["Ticker"] for r in rows)),
                "signals_today": len(sig_tickers), "earnings_missing": failed}
-    return to_js(check_date, rows, charts, dup_tickers), summary
+    return to_js(check_date, rows, charts, dup_tickers), summary, rows

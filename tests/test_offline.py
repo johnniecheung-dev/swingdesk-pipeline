@@ -120,3 +120,27 @@ assert set(r.backfilled) == {"GAP", "NEW"} and not r.stale
 assert r.prices[r.prices.ticker == "OLD"].date.min() == pd.Timestamp("2026-12-14").date()
 assert "VIX" in set(r.prices.ticker)
 print("ALL OFFLINE CHECKS PASSED")
+
+# ── historical watchlist ──
+from pipeline import history as Hm
+first_day = check - pd.DateOffset(months=24)
+hrows, series_all = Hm.compute_all(w, first_day)
+hrows["earnings"] = None; hrows["source"] = "backfill"
+assert not hrows.empty and hrows["date"].nunique() > 100, hrows["date"].nunique()
+# the rebuilt list for the last day should mostly match the live list
+last = hrows[hrows["date"] == check.date()]
+live_set, hist_set = {r["Ticker"] for r in rows}, set(last["ticker"])
+print(f"history: {len(hrows):,} rows over {hrows['date'].nunique()} days; last day live={len(live_set)} rebuilt={len(hist_set)} overlap={len(live_set & hist_set)}")
+assert len(live_set & hist_set) >= 0.8 * len(live_set)
+files, n_charts = Hm.site_files(hrows, rows, check.strftime("%Y-%m-%d"), series_all)
+for name, text in files.items():
+    path = os.path.join("/tmp/claude-0/s/971064817201/scratchpad/site_test", name)
+    os.makedirs(os.path.dirname(path), exist_ok=True); open(path, "w").write(text)
+dates = json.loads(files["history/dates.json"])["dates"]
+some = json.loads(files[f"history/{dates[200]}.json"])
+assert set(some["rows"][0]) == set(refd["rows"][0]) - set(), set(some["rows"][0]) ^ set(refd["rows"][0])
+ch = json.loads(next(v for k, v in files.items() if k.startswith("charts/")))
+assert set(ch) == set(rc), set(ch) ^ set(rc)
+sizes = [len(v) for k, v in files.items() if k.startswith("charts/")]
+print(f"history files: {len(dates)} days, {n_charts} charts, avg chart {sum(sizes)/len(sizes)/1e3:.0f} KB")
+print("HISTORY CHECKS PASSED")

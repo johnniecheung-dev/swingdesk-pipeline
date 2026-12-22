@@ -4,6 +4,8 @@ __pycache__/
 # generated each run and deployed straight to GitHub Pages (not committed, so the repo stays small)
 docs/data.json
 docs/watchlist_data.js
+docs/history/
+docs/charts/
 docs/.tmp-*
 # never commit keys
 *.json.key
