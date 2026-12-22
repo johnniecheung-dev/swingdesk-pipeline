@@ -52,22 +52,17 @@ Possible splits are also appended to the BigQuery table `market_data.split_flags
    - **Private** needs a paid plan for Pages. See "Private repository" below.
 3. Upload these files to it, keeping the folders.
 
-### 2. Google Cloud service account (the key GitHub uses for BigQuery)
+### 2. Google Cloud sign-in (no key file)
 
-In the Google Cloud console, open project `project-e9d2fd10-2f46-46e8-b18`:
+Your organisation blocks service-account key files, so GitHub signs in with
+Workload Identity Federation: Google trusts runs from this repository only.
 
-1. Go to **IAM & Admin → Service Accounts → Create service account** and name it `github-pipeline`.
-2. Give it these roles:
-   - **BigQuery Job User**, on the project.
-   - **BigQuery Data Editor**. To keep it narrow, grant this on the `market_data` dataset only: BigQuery → `market_data` → Sharing → Permissions → Add principal.
-3. Open the service account → **Keys → Add key → JSON**. A file downloads.
-   - If key creation is blocked by an organisation policy, use Workload Identity Federation instead.
-4. In GitHub, open the repo → **Settings → Secrets and variables → Actions → New repository secret**:
-   - Name: `GCP_SA_KEY`
-   - Value: paste the whole JSON file contents.
-   - Then delete the downloaded file from your computer.
-
-   Never paste this key into a chat, an email or a file in the repository.
+1. Service account `github-pipeline` with roles **BigQuery Job User** and **BigQuery Data Editor**.
+2. In the Google Cloud console click the **Cloud Shell** icon (`>_`, top right) and run the
+   commands in `setup/gcp_wif.sh` (paste the whole file). It prints a line starting `projects/…`.
+3. GitHub: repo → **Settings → Secrets and variables → Actions → Variables tab → New repository variable**
+   - Name: `GCP_WIF_PROVIDER`
+   - Value: the `projects/…/providers/swingdesk` line printed in step 2 (not a secret).
 
 ### 3. Turn on GitHub Pages
 

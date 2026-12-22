@@ -1,7 +1,7 @@
 name: Daily pipeline
 
 on:
-  # Schedule is OFF until the GCP_SA_KEY secret is added and a dry-run has worked.
+  # Schedule is OFF until Google sign-in is set up and a dry-run has worked.
   # To turn it on, remove the "#" from the next three lines.
   # schedule:
   #   # GitHub schedules use UTC. 03:00 UTC Tue–Sat = 10:00pm New York Mon–Fri in winter (EST),
@@ -40,9 +40,12 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # Keyless sign-in to Google Cloud (Workload Identity Federation): no key file is stored.
+      # GCP_WIF_PROVIDER is a repository variable (Settings → Secrets and variables → Actions → Variables).
       - uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: github-pipeline@project-e9d2fd10-2f46-46e8-b18.iam.gserviceaccount.com
 
       - name: Run pipeline
         id: pipeline
