@@ -44,7 +44,7 @@ SELECT b.ticker, b.date, b.close, b.high, b.low, b.open, b.rs_rating, b.rs_ratin
     ) * 100 AS rs_change_20d_pct,
     cp.company_name, cp.sector, cp.industry, cp.specialty
 FROM base b
-LEFT JOIN `{C.PROFILE_TABLE}` cp ON b.ticker = cp.ticker
+JOIN `{C.PROFILE_TABLE}` cp ON b.ticker = cp.ticker   -- only tickers in company_profile (as before)
 WHERE TRUE {excl}
 ORDER BY b.ticker, b.date
 """
@@ -352,5 +352,6 @@ def run(client, end_date, dup_tickers=()):
         for r in rows:
             r["Earnings"] = earn.get(r["Ticker"])
     summary = {"date": check_date.strftime("%Y-%m-%d"), "qualified": len(rows),
+               "tickers": " ".join(sorted(r["Ticker"] for r in rows)),
                "signals_today": len(sig_tickers), "earnings_missing": failed}
     return to_js(check_date, rows, charts, dup_tickers), summary

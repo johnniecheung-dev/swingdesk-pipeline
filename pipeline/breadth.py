@@ -8,6 +8,7 @@ Same metrics, regime rules and Top 20 as v2.8. Changes:
   fix c  computes WARMUP_DAYS more than it shows, then drops them, so the 10-day
          averages and the regime confirmation are complete on the first shown day
   fix d  stocks with no sector are shown as "Unknown" instead of being dropped
+         (only tickers present in company_profile are counted, as in v2.8)
   other  tickers whose sector is 'Index' are excluded as well as the fixed list;
          duplicate (ticker, date) rows are counted once
   no PNG; the dashboard settings are written into data.json for the web page
@@ -34,7 +35,7 @@ WITH base AS (
     SELECT m.ticker, m.date, m.close, m.rs_rating,
            COALESCE(NULLIF(TRIM(cp.sector), ''), 'Unknown') AS sector
     FROM `{C.PRICE_TABLE}` m
-    LEFT JOIN `{C.PROFILE_TABLE}` cp ON m.ticker = cp.ticker
+    JOIN `{C.PROFILE_TABLE}` cp ON m.ticker = cp.ticker   -- only tickers in company_profile (as v2.8)
     WHERE m.date BETWEEN DATE_SUB(DATE '{target}', INTERVAL {C.Q1_LOOKBACK_DAYS} DAY)
                      AND DATE '{target}'
       AND {_exclude_sql()}
@@ -78,7 +79,7 @@ WITH base AS (
     SELECT m.ticker, m.date, m.close, m.volume, m.rs_rating,
            COALESCE(NULLIF(TRIM(cp.sector), ''), 'Unknown') AS sector
     FROM `{C.PRICE_TABLE}` m
-    LEFT JOIN `{C.PROFILE_TABLE}` cp ON m.ticker = cp.ticker
+    JOIN `{C.PROFILE_TABLE}` cp ON m.ticker = cp.ticker   -- only tickers in company_profile (as v2.8)
     WHERE m.date BETWEEN DATE_SUB(DATE '{day}', INTERVAL 400 DAY) AND DATE '{day}'
       AND {_exclude_sql()}
     QUALIFY ROW_NUMBER() OVER (PARTITION BY m.ticker, m.date ORDER BY m.close) = 1

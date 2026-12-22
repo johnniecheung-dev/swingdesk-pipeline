@@ -126,6 +126,17 @@ def main():
             rep.table("Duplicate rows in stock_daily_metrics (counted once by breadth and watchlist)", dups)
             rep.warning(f"{len(dups)} ticker(s) have duplicate (ticker, date) rows")
 
+        orphans = client.query(f"""
+            SELECT m.ticker, MAX(m.date) AS last_bar, COUNT(*) AS rows_last_400d
+            FROM `{C.PRICE_TABLE}` m
+            LEFT JOIN `{C.PROFILE_TABLE}` cp ON m.ticker = cp.ticker
+            WHERE m.date >= DATE_SUB(CURRENT_DATE(), INTERVAL 400 DAY) AND cp.ticker IS NULL
+            GROUP BY m.ticker ORDER BY last_bar DESC, m.ticker
+        """).to_dataframe()
+        if not orphans.empty:
+            rep.table("Tickers with prices but no company_profile row (left out of breadth and watchlist)",
+                      orphans, max_rows=200)
+
         # ── 3. Breadth ───────────────────────────────────────────────────
         b_json, b_sum = breadth.run(client, f"{end_date:%Y-%m-%d}")
         lines = [f"{k}: {v}" for k, v in b_sum.items()]
