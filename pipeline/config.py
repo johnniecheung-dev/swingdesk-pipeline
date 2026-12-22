@@ -14,7 +14,7 @@ SITE_DIR = "docs"
 
 # ── Download (Yahoo Finance) ────────────────────────────────────────────
 REDOWNLOAD_TRADING_DAYS = 5      # fix #7: re-download the last N trading days every run
-MIN_INTERVAL            = 0.25   # seconds between any two Yahoo requests (all threads)
+MIN_INTERVAL            = 0.5    # seconds between any two Yahoo requests (all threads)
 MAX_WORKERS             = 5
 MAX_RETRIES             = 3
 RETRY_PASS_PAUSE_SEC    = 45     # pause before the second pass over failed tickers
