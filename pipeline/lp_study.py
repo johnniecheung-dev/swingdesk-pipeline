@@ -14,6 +14,8 @@ Outcome of each signal, entering at the NEXT day's open:
   R                entry − stop. +1R / +2R = high reached entry + 1R / 2R before the low hit the stop
                    (a day that touches both counts as stopped). Trade R = exit at the stop (or the
                    open, if it gaps below) when hit, else at the day-20 close, in units of R.
+Trade R is left out when the stop is less than MIN_RISK_PCT below the entry (a tiny R makes huge,
+meaningless R values).
 Signals in the last 20 trading days have no full outcome yet and are left out of the 20-day columns.
 The last HOLDOUT_MONTHS are reported separately as a check that was not looked at when choosing rules.
 """
@@ -32,6 +34,7 @@ HORIZON = 20
 HOLDOUT_MONTHS = 6
 COOLDOWN = 10
 LOOK_N = 5          # tight bars / base window (same as LP_LOOKBACK_DAYS default)
+MIN_RISK_PCT = 1.0  # trades whose stop is closer than this (% of entry) get no R
 
 VARIANTS = {
     "LP": "current rule (live)",
@@ -39,6 +42,9 @@ VARIANTS = {
     "LP2": "checks 1,2,3,5 + tight bars ≤ 0.75, base ≤ 2.0, ≤ 1.0 ATR above EMA20 today, cool-down",
     "LP2-loose": "same as LP2 with 0.85 / 2.5 / 1.25",
     "LP-D": "checks 1,2,3,5 + ≤ 1.25 ATR above EMA20 today (no calm check at all), cool-down",
+    "LP-T": "checks 1,2,3,5 + tight bars ≤ 0.85 (check 4 replaced); no cool-down",
+    "LP-T+E": "LP-T, skipping signals with earnings within 7 days",
+    "LP-TB": "LP-T + base ≤ 2.5",
 }
 OTHER = ["EPR", "BF", "PP"]
 SIGNALS = list(VARIANTS) + OTHER
@@ -74,8 +80,8 @@ def outcomes(o, h, l, c, stop, i):
     res["mfe"] = (np.nanmax(hh) / e - 1) * 100
     res["mae"] = (np.nanmin(ll) / e - 1) * 100
     s = stop[i]
-    if not np.isfinite(s) or s >= e:
-        return res                      # no valid risk (entry at or below the stop)
+    if not np.isfinite(s) or s >= e or (e - s) / e * 100 < MIN_RISK_PCT:
+        return res                      # no usable risk (entry at, below or just above the stop)
     R = e - s
     res["risk_pct"] = R / e * 100
     hit1 = hit2 = stopped = False
@@ -112,6 +118,8 @@ def ticker_rows(cd, ticker, first_day):
             "LP2": lp2(0.75, 2.0, 1.0),
             "LP2-loose": lp2(0.85, 2.5, 1.25),
             "LP-D": edge_cooldown(base & above & (dist <= 1.25)),
+            "LP-T": edge_cooldown(base & (tight <= 0.85), cooldown=0),
+            "LP-TB": edge_cooldown(base & (tight <= 0.85) & (basew <= 2.5), cooldown=0),
             "EPR": cd["new_epr"].fillna(False).to_numpy(bool),
             "BF": cd["new_bull_flag"].fillna(False).to_numpy(bool),
             "PP": cd["new_pocket_pivot"].fillna(False).to_numpy(bool),
@@ -181,6 +189,7 @@ def stats(g, months=None):
         "+1R first": _f(rv["hit1"].mean() * 100 if len(rv) else np.nan, 0, "%"),
         "+2R first": _f(rv["hit2"].mean() * 100 if len(rv) else np.nan, 0, "%"),
         "avg trade R": _f(rv["trade_r"].mean(), 2),
+        "median R": _f(rv["trade_r"].median(), 2),
         "risk %": _f(rv["risk_pct"].median(), 1, "%"),
     }
     if months:
@@ -204,12 +213,12 @@ def bucket_table(ev, col, bins, labels):
         g = ev[b == lab]
         s = stats(g)
         rows.append({col: lab, **{k: s[k] for k in ("n", "n 20d", "avg r20", "win r20", "stop hit",
-                                                     "+1R first", "avg trade R")}})
+                                                     "+1R first", "avg trade R", "median R")}})
     g = ev[ev[col].isna()]
     if len(g):
         s = stats(g)
         rows.append({col: "n/a", **{k: s[k] for k in ("n", "n 20d", "avg r20", "win r20", "stop hit",
-                                                       "+1R first", "avg trade R")}})
+                                                       "+1R first", "avg trade R", "median R")}})
     return pd.DataFrame(rows)
 
 
@@ -221,7 +230,7 @@ def group_table(ev, col, top=None):
     for k in keys.index:
         s = stats(ev[ev[col].fillna("unknown") == k])
         rows.append({col: k, **{c: s[c] for c in ("n", "n 20d", "avg r20", "win r20", "stop hit",
-                                                   "+1R first", "avg trade R")}})
+                                                   "+1R first", "avg trade R", "median R")}})
     return pd.DataFrame(rows)
 
 
@@ -286,6 +295,11 @@ def earn_bucket(ev):
     return np.select([days.isna(), days <= 7, days <= 28], ["unknown", "≤7 days", "8–28 days"], "29+ days")
 
 
+def add_derived(ev):
+    """Versions that need data added after compute_events (earnings)."""
+    ev["LP-T+E"] = ev["LP-T"] & (ev["earn_bucket"] != "≤7 days")
+
+
 def main(argv):
     from google.cloud import bigquery
     client = bigquery.Client(project=C.PROJECT)
@@ -306,6 +320,7 @@ def main(argv):
         rep.warning(f"Earnings lookup failed: {e}")
         ev["earnings"] = None
     ev["earn_bucket"] = earn_bucket(ev)
+    add_derived(ev)
 
     try:
         raw = client.query(BR.q1_sql(f"{today:%Y-%m-%d}")).to_dataframe()
