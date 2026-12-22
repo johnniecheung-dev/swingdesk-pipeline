@@ -39,9 +39,9 @@ MA50_PERIOD  = 50
 MA200_PERIOD = 200
 NH_PERIOD    = 252
 
-DISPLAY_DAYS     = 380   # calendar days shown on the charts
+DISPLAY_DAYS     = 1830  # calendar days kept for the charts (5 years; the page defaults to 1Y)
 WARMUP_DAYS      = 60    # fix c: extra calendar days computed, then dropped (10-day MAs, regime confirmation)
-Q1_LOOKBACK_DAYS = 850   # calendar days pulled for long windows (display + warm-up + 252-day history)
+Q1_LOOKBACK_DAYS = 2300  # calendar days pulled for long windows (display + warm-up + 252-day history)
 
 THRESHOLD_21D = 15.0
 THRESHOLD_13D = 15.0

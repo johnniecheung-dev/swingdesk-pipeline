@@ -61,7 +61,7 @@ windowed AS (
     WINDOW w AS (PARTITION BY ticker ORDER BY date)
 )
 SELECT
-    * EXCEPT (ma50_raw, ma200_raw, high_52w_raw, low_52w_raw),
+    * EXCEPT (ma50_raw, ma200_raw, high_52w_raw, low_52w_raw, rn, sector),
     IF(rn >= {C.MA50_PERIOD},  ma50_raw,     NULL) AS ma50,
     IF(rn >= {C.MA200_PERIOD}, ma200_raw,    NULL) AS ma200,
     IF(rn >= {C.NH_PERIOD},    high_52w_raw, NULL) AS high_52w,

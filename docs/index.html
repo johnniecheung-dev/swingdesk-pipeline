@@ -143,9 +143,12 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
 
   <div class="controls">
     <div class="seg" id="range" role="group" aria-label="Time range">
+      <button type="button" data-n="21">1M</button>
       <button type="button" data-n="63">3M</button>
       <button type="button" data-n="126">6M</button>
-      <button type="button" data-n="0" aria-pressed="true">1Y</button>
+      <button type="button" data-n="252" aria-pressed="true">1Y</button>
+      <button type="button" data-n="756">3Y</button>
+      <button type="button" data-n="0">5Y</button>
     </div>
     <div class="shade-key">Background shading = regime:
       <span><i class="sw" style="background:color-mix(in srgb,var(--good) 22%,var(--surface))"></i>Bullish</span>
@@ -292,7 +295,7 @@ const PANELS = [
     series: [ { key: 'momentum_pool', label: 'Stocks in pool', type: 'area', c: '--s1' } ], fmt: fmtInt, zero: true },
 ];
 
-let VIS = ALL;
+let VIS = ALL.slice(-252);   // default 1Y
 const STATE = {};
 
 function niceTicks(lo, hi, count) {
@@ -359,14 +362,17 @@ function renderPanel(p) {
     g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)" stroke-width="1"/>`;
     g += `<text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${p.fmt === fmtPct ? t + '%' : p.fmt === fmtSigned ? fmtSigned(t) : fmtInt(t)}</text>`;
   }
-  // x ticks: first trading day of each month
-  const every = n > 150 ? 2 : 1;
-  let mc = 0;
+  // x ticks: first trading day of each month (every 2nd month over 6 months, quarters over 1Y, years over 3Y)
+  const every = n > 800 ? 12 : n > 300 ? 3 : n > 150 ? 2 : 1;
+  let mc = 0, shown = 0;
   for (let i = 1; i < n; i++) {
     if (rows[i].d.getMonth() !== rows[i - 1].d.getMonth()) {
-      if (mc++ % every) continue;
+      const mo = rows[i].d.getMonth();
+      if (every === 12 ? mo !== 0 : every === 3 ? mo % 3 !== 0 : mc++ % every) continue;
       const d = rows[i].d;
-      const lbl = d.toLocaleDateString('en-US', { month: 'short' }) + (d.getMonth() === 0 || mc === 1 ? ' ' + d.getFullYear() : '');
+      const lbl = every === 12 ? String(d.getFullYear())
+        : d.toLocaleDateString('en-US', { month: 'short' }) + (mo === 0 || shown === 0 ? ' ' + d.getFullYear() : '');
+      shown++;
       g += `<line x1="${x(i)}" x2="${x(i)}" y1="${m.t + ih}" y2="${m.t + ih + 4}" stroke="var(--axis)"/>`;
       g += `<text x="${x(i)}" y="${m.t + ih + 17}" text-anchor="middle">${lbl}</text>`;
     }
