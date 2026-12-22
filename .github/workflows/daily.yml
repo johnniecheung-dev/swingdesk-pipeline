@@ -11,10 +11,22 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "full = download + upload + website; site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website"
+        description: "full = download + upload + website; site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published"
         type: choice
-        options: [full, site-only, dry-run, watchlist-backfill]
+        options: [full, site-only, dry-run, watchlist-backfill, lp-explain]
         default: full
+      ticker:
+        description: "lp-explain only: ticker, e.g. AZTA"
+        type: string
+        default: ""
+      from:
+        description: "lp-explain only: first day, YYYY-MM-DD"
+        type: string
+        default: ""
+      to:
+        description: "lp-explain only: last day, YYYY-MM-DD"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -73,8 +85,12 @@ jobs:
         id: pipeline
         env:
           MODE: ${{ inputs.mode || 'full' }}
+          LPX_TICKER: ${{ inputs.ticker }}
+          LPX_FROM: ${{ inputs.from }}
+          LPX_TO: ${{ inputs.to }}
         run: |
           case "$MODE" in
+            lp-explain) python -m pipeline.lp_explain "$LPX_TICKER" "$LPX_FROM" "$LPX_TO"; exit 0 ;;
             site-only) python run_daily.py --site-only ;;
             dry-run)   python run_daily.py --no-write-bq ;;
             watchlist-backfill) python run_daily.py --site-only --backfill-watchlist ;;
