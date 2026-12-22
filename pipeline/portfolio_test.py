@@ -84,6 +84,7 @@ def build_universe(df, cal, first_day):
         rs = pd.to_numeric(cd[rs_col], errors="coerce").to_numpy(float)
         a = {k: cd[col].to_numpy(float) for k, col in
              [("o", "open"), ("h", "high"), ("l", "low"), ("c", "close"), ("e20", "EMA20")]}
+        a["cf"] = cd["close"].ffill().to_numpy(float)          # last known close, for valuing positions
         a["lo5"] = cd["low"].rolling(PAD_N, min_periods=PAD_N).min().to_numpy(float)
         a["hi5"] = cd["high"].rolling(PAD_N, min_periods=PAD_N).max().to_numpy(float)
         loc = np.full(len(cal), -1, dtype=np.int32)
@@ -144,6 +145,12 @@ def simulate(kind, regime_sizing, tick, cand, cal, regime, earn, start_g):
         i = tick[t]["loc"][g]
         return tick[t][k][i] if i >= 0 else np.nan
 
+    def last_close(t, g, default):
+        i = tick[t]["loc"][:g + 1]
+        i = i[i >= 0]
+        v = tick[t]["cf"][i[-1]] if len(i) else np.nan
+        return v if np.isfinite(v) else default
+
     def close_out(t, price, g, why, frac=1.0):
         nonlocal cash
         p = pos[t]
@@ -187,7 +194,7 @@ def simulate(kind, regime_sizing, tick, cand, cal, regime, earn, start_g):
                 counters["skipped: entry at/near stop"] += 1
                 continue
             n = np.floor(min(prev_eq * od["risk"] / (e - s), POS_CAP * prev_eq / e, cash / (e * (1 + COST))))
-            if n <= 0:
+            if not np.isfinite(n) or n <= 0:
                 counters["skipped: no cash"] += 1
                 continue
             assert n * e <= POS_CAP * prev_eq + 1e-6 and len(pos) < MAX_POS
@@ -202,7 +209,7 @@ def simulate(kind, regime_sizing, tick, cand, cal, regime, earn, start_g):
             lo = px(t, g, "l")
             if np.isfinite(lo) and lo < p["stop"]:
                 o = px(t, g, "o")
-                close_out(t, p["stop"] if p["today"] else min(o, p["stop"]), g, "stop")
+                close_out(t, p["stop"] if (p["today"] or not np.isfinite(o)) else min(o, p["stop"]), g, "stop")
         # 3. close: data end, earnings, trail, arming
         for t in list(pos):
             p = pos[t]
@@ -230,11 +237,9 @@ def simulate(kind, regime_sizing, tick, cand, cal, regime, earn, start_g):
         # 4. mark to market
         val = 0.0
         for t, p in pos.items():
-            i = tick[t]["loc"][:g + 1]
-            last = tick[t]["c"][i[i >= 0][-1]] if (i >= 0).any() else p["entry"]
-            val += p["shares"] * last
+            val += p["shares"] * last_close(t, g, p["entry"])
         equity[g] = prev_eq = cash + val
-        assert cash >= -1e-6 and len(pos) <= MAX_POS
+        assert cash >= -1e-6 and len(pos) <= MAX_POS and np.isfinite(prev_eq)
         # 5. new orders for tomorrow
         if g + 1 >= G:
             break
@@ -256,9 +261,7 @@ def simulate(kind, regime_sizing, tick, cand, cal, regime, earn, start_g):
     # self-check: the account's gain equals closed-trade P&L plus open P&L (costs included)
     open_pnl = 0.0
     for t, p in pos.items():
-        i = tick[t]["loc"][:g + 1]
-        last = tick[t]["c"][i[i >= 0][-1]]
-        open_pnl += p["pnl"] + p["shares"] * (last - p["entry"])
+        open_pnl += p["pnl"] + p["shares"] * (last_close(t, g, p["entry"]) - p["entry"])
     closed = sum(x["pnl"] for x in trades)
     if abs(prev_eq - START_CASH - closed - open_pnl) > 1.0:
         raise RuntimeError(f"bookkeeping mismatch: {prev_eq - START_CASH:.2f} vs {closed + open_pnl:.2f}")
