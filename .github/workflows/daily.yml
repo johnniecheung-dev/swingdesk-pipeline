@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "full = download + upload + website; site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published; lp-study = read-only, measure Launch Pad quality (years + to fields), nothing published; rs-coverage = read-only, count RS ratings per year; lp-design = read-only, test new Launch Pad designs and exits (years + to fields)"
+        description: "full = download + upload + website; site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published; lp-study = read-only, measure Launch Pad quality (years + to fields), nothing published; rs-coverage = read-only, count RS ratings per year; lp-design = read-only, test new Launch Pad designs and exits (years + to fields); portfolio-test = read-only, simulated account 2016 → today vs SPY"
         type: choice
-        options: [full, site-only, dry-run, watchlist-backfill, lp-explain, lp-study, rs-coverage, lp-design]
+        options: [full, site-only, dry-run, watchlist-backfill, lp-explain, lp-study, rs-coverage, lp-design, portfolio-test]
         default: full
       ticker:
         description: "lp-explain only: ticker, e.g. AZTA"
@@ -65,7 +65,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (inputs.mode == 'lp-study' || inputs.mode == 'lp-design') && 180 || 75 }}
+    timeout-minutes: ${{ (inputs.mode == 'lp-study' || inputs.mode == 'lp-design' || inputs.mode == 'portfolio-test') && 180 || 75 }}
     outputs:
       publish: ${{ steps.pipeline.outputs.publish }}
     steps:
@@ -98,6 +98,7 @@ jobs:
             lp-explain) python -m pipeline.lp_explain "$LPX_TICKER" "$LPX_FROM" "$LPX_TO"; exit 0 ;;
             lp-study)   python -m pipeline.lp_study "$LPS_YEARS" "$LPX_TO"; exit 0 ;;
             lp-design)  python -m pipeline.lp_design "$LPS_YEARS" "$LPX_TO"; exit 0 ;;
+            portfolio-test) python -m pipeline.portfolio_test; exit 0 ;;
             rs-coverage) python -m pipeline.rs_coverage; exit 0 ;;
             site-only) python run_daily.py --site-only ;;
             dry-run)   python run_daily.py --no-write-bq ;;
