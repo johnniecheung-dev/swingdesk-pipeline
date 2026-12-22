@@ -4,9 +4,9 @@ on:
   # Schedule is OFF until the GCP_SA_KEY secret is added and a dry-run has worked.
   # To turn it on, remove the "#" from the next three lines.
   # schedule:
-  #   # GitHub schedules use UTC. 04:00 UTC Tue–Sat = 11:00pm New York Mon–Fri in winter (EST),
-  #   # midnight in summer (EDT) = 3pm Sydney in summer, 2pm in winter.
-  #   - cron: "0 4 * * 2-6"
+  #   # GitHub schedules use UTC. 03:00 UTC Tue–Sat = 10:00pm New York Mon–Fri in winter (EST),
+  #   # 11:00pm in summer (EDT) = 2pm Sydney in summer, 1pm in winter.
+  #   - cron: "0 3 * * 2-6"
   workflow_dispatch:
     inputs:
       mode:
