@@ -6,6 +6,7 @@ One simulated account per (entry set × sizing). All numbers fixed BEFORE the ru
 owner 2026-12-22):
 
   account      $100,000, compounding, no margin; at most MAX_POS positions, one per stock
+  liquidity    only stocks whose 20-day average dollar volume up to the signal day is ≥ $10M
   entries      signal at the close of a watchlist day, order for the next day:
                  LP   current LP signal             ALL  LP, EPR, BF or PP
                  BO   buy-stop at the 5-day high    NEW  stock newly on the watchlist
@@ -42,6 +43,7 @@ COST = 0.001
 EARN_BLOCK = 10
 CUSHION_R = 2.0
 MIN_RISK_PCT = 1.0
+LIQ_MIN = 10e6       # 20-day average dollar volume (close × volume) up to the signal day; added 2026-12-22
 PAD_N = 5
 RISK = {"BULLISH": 0.01, "CHOPPY": 0.005, "BEAR/RISK-OFF": 0.0025}
 UNKNOWN_REGIME = "CHOPPY"
@@ -82,6 +84,8 @@ def build_universe(df, cal, first_day):
                  + F_PP * cd["new_pocket_pivot"].fillna(False).to_numpy(bool)
                  + F_NEW * (q & ~prev_q))
         rs = pd.to_numeric(cd[rs_col], errors="coerce").to_numpy(float)
+        dv20 = ((cd["close"] * pd.to_numeric(cd["volume"], errors="coerce"))
+                .rolling(20, min_periods=20).mean().to_numpy(float))
         a = {k: cd[col].to_numpy(float) for k, col in
              [("o", "open"), ("h", "high"), ("l", "low"), ("c", "close"), ("e20", "EMA20")]}
         a["cf"] = cd["close"].ffill().to_numpy(float)          # last known close, for valuing positions
@@ -93,7 +97,8 @@ def build_universe(df, cal, first_day):
         tick[ticker] = a
         for i in np.flatnonzero(q):
             if np.isfinite(a["lo5"][i]):
-                cand[int(g[i])].append((-(rs[i] if np.isfinite(rs[i]) else 0), ticker, int(flags[i]), i))
+                cand[int(g[i])].append((-(rs[i] if np.isfinite(rs[i]) else 0), ticker, int(flags[i]), i,
+                                        bool(dv20[i] >= LIQ_MIN)))
     for k in cand:
         cand[k].sort()
     return tick, cand
@@ -246,10 +251,13 @@ def simulate(kind, regime_sizing, tick, cand, cal, regime, earn, start_g):
         free = MAX_POS - (len(pos) - len(pending_exit))
         reg = regime.get(cal[g], UNKNOWN_REGIME)
         risk = RISK.get(reg, RISK[UNKNOWN_REGIME]) if regime_sizing else 0.01
-        for _, t, flags, i in cand.get(g, []):
+        for _, t, flags, i, liquid in cand.get(g, []):
             if free <= 0:
                 break
             if t in pos or not wanted(kind, flags):
+                continue
+            if not liquid:
+                counters["skipped: illiquid"] += 1
                 continue
             ne = next_earn(earn, t, g + 1)
             if ne is not None and ne - (g + 1) < EARN_BLOCK:
@@ -337,7 +345,20 @@ def main(argv):
     sm = metrics(spy_eq)
 
     results, yearly, monthly = [], {"SPY": sm["yearly"]}, {"SPY": spy_eq.resample("ME").last()}
-    detail = []
+    detail, no_top = [], []
+    # signals the liquidity filter removes, per year and entry set (all candidate signal days)
+    liq_rows = defaultdict(lambda: defaultdict(lambda: [0, 0]))
+    for g, lst in cand.items():
+        if g < start_g:
+            continue
+        yr = cal[g].year
+        for _, _, flags, _, liquid in lst:
+            for kind in KINDS:
+                if wanted(kind, flags):
+                    liq_rows[yr][kind][0] += 1
+                    liq_rows[yr][kind][1] += 0 if liquid else 1
+    liq_table = pd.DataFrame([{"year": yr, **{f"{k} removed": f"{v[k][1]:,} of {v[k][0]:,}"
+                                               for k in KINDS}} for yr, v in sorted(liq_rows.items())])
     for kind in KINDS:
         for rsz in (True, False):
             name = f"{kind} {'regime' if rsz else 'flat 1%'}"
@@ -355,6 +376,15 @@ def main(argv):
                 "passes bar": "yes" if passed else "no",
             })
             if len(tr):
+                top = tr.loc[tr["pnl"].idxmax()]
+                years_n = (eq.index[-1] - eq.index[0]).days / 365.25
+                end_wo = m["end"] - max(top["pnl"], 0)
+                no_top.append({"portfolio": name, "biggest winner": f"{top['ticker']} {top['entry_date']:%Y-%m}",
+                               "its P&L": f"${top['pnl']:,.0f}", "share of total gain":
+                               pct(top["pnl"] / (m["end"] - START_CASH)) if m["end"] > START_CASH else "",
+                               "end value without it": f"${end_wo:,.0f}",
+                               "CAGR without it (approx.)": pct((end_wo / START_CASH) ** (1 / years_n) - 1)
+                               if end_wo > 0 else ""})
                 big = tr.sort_values("pnl", ascending=False).head(3)
                 detail.append({
                     "portfolio": name, "trades": len(tr), "per year": f"{len(tr) / max(len(test_days) / 252, 1):.0f}",
@@ -376,7 +406,7 @@ def main(argv):
         f"{test_days[0].date()} → {test_days[-1].date()}: {len(test_days):,} trading days, {len(tick):,} stocks "
         f"ever on the watchlist ({n_rows:,} price rows incl. warm-up).",
         f"$100k, ≤ {MAX_POS} positions, ≤ {POS_CAP:.0%} each, pad stop, breakeven + EMA20 trail after +1R, "
-        f"no entry within {EARN_BLOCK} trading days of earnings, before earnings sell half if ≥ {CUSHION_R:g}R "
+        f"20-day avg dollar volume ≥ ${LIQ_MIN / 1e6:g}M, no entry within {EARN_BLOCK} trading days of earnings, before earnings sell half if ≥ {CUSHION_R:g}R "
         f"up else all, {COST:.1%} cost per side. Regime sizing 1% / 0.5% / 0.25%; flat = 1%.",
         "Pass bar (fixed in advance): CAGR above SPY, max drawdown no deeper than SPY, ≥ 7 positive years.",
         "Regime days: " + ", ".join(f"{k} {v}" for k, v in reg_counts.items()) + ".",
@@ -390,6 +420,10 @@ def main(argv):
     rep.table("Return by year", yt.apply(lambda col: col.map(lambda v: pct(v))).reset_index(names="year"),
               max_rows=30)
     rep.table("Trades", pd.DataFrame(detail))
+    rep.table("Without each portfolio's single biggest winner (approx.: end value minus that trade's P&L)",
+              pd.DataFrame(no_top))
+    rep.table(f"Signals removed by the liquidity filter (20-day avg dollar volume < ${LIQ_MIN / 1e6:g}M), "
+              "per year: removed of all signal days", liq_table, max_rows=30)
     mt = pd.DataFrame(monthly)
     rep.table("Account value at each month end ($)",
               mt.apply(lambda col: col.map(lambda v: "" if not np.isfinite(v) else f"{v:,.0f}"))
