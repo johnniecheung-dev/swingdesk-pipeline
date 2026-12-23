@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "full = download + upload + website; full-redownload = same as full, but also downloads the last stored day again, even with no new trading day (to repair it); site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published; lp-study = read-only, measure Launch Pad quality (years + to fields), nothing published; rs-coverage = read-only, count RS ratings per year; lp-design = read-only, test new Launch Pad designs and exits (years + to fields); portfolio-test = read-only, simulated account 2016 → today vs SPY; yahoo-probe = read-only, show the raw Yahoo bars for the tickers in the ticker field (default SPY); regime-history = read-only, daily breadth regime from the from field (default 2015-01-01)"
+        description: "full = download + upload + website; full-redownload = same as full, but also downloads the last stored day again, even with no new trading day (to repair it); site-only = rebuild website from BigQuery; page-only = publish changed page files with the data already on the website (fast, nothing recalculated); dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published; lp-study = read-only, measure Launch Pad quality (years + to fields), nothing published; rs-coverage = read-only, count RS ratings per year; lp-design = read-only, test new Launch Pad designs and exits (years + to fields); portfolio-test = read-only, simulated account 2016 → today vs SPY; yahoo-probe = read-only, show the raw Yahoo bars for the tickers in the ticker field (default SPY); regime-history = read-only, daily breadth regime from the from field (default 2015-01-01)"
         type: choice
-        options: [full, full-redownload, site-only, dry-run, watchlist-backfill, lp-explain, lp-study, rs-coverage, lp-design, portfolio-test, yahoo-probe, regime-history]
+        options: [full, full-redownload, site-only, page-only, dry-run, watchlist-backfill, lp-explain, lp-study, rs-coverage, lp-design, portfolio-test, yahoo-probe, regime-history]
         default: full
       ticker:
         description: "lp-explain: ticker, e.g. AZTA; yahoo-probe: tickers, comma-separated (blank = SPY)"
@@ -77,10 +77,12 @@ jobs:
           cache: pip
 
       - run: pip install -r requirements.txt
+        if: inputs.mode != 'page-only'
 
       # Keyless sign-in to Google Cloud (Workload Identity Federation): no key file is stored.
       # GCP_WIF_PROVIDER is a repository variable (Settings → Secrets and variables → Actions → Variables).
       - uses: google-github-actions/auth@v2
+        if: inputs.mode != 'page-only'
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: github-pipeline@project-e9d2fd10-2f46-46e8-b18.iam.gserviceaccount.com
@@ -103,6 +105,7 @@ jobs:
             regime-history) python -m pipeline.regime_history "$LPX_FROM"; exit 0 ;;
             rs-coverage) python -m pipeline.rs_coverage; exit 0 ;;
             full-redownload) python run_daily.py --force-redownload ;;
+            page-only) python -m pipeline.page_only ;;
             site-only) python run_daily.py --site-only ;;
             dry-run)   python run_daily.py --no-write-bq ;;
             watchlist-backfill) python run_daily.py --site-only --backfill-watchlist ;;

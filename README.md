@@ -39,6 +39,7 @@ Possible splits are also appended to the BigQuery table `market_data.split_flags
 | `pipeline/breadth.py` | Breadth v2.8 logic, without the PNG |
 | `pipeline/watchlist.py` | Watchlist logic, without the PDF |
 | `pipeline/history.py` | Historical watchlist: `watchlist_daily` table, 24-month rebuild, Day menu files |
+| `pipeline/page_only.py` | Fast publish of page changes, reusing the data already on the website |
 | `docs/` | The website: `index.html` (breadth), `watchlist.html` and `sectors.html` (sector and industry breakdown) |
 | `.github/workflows/daily.yml` | The schedule |
 | `tests/test_offline.py` | Checks on made-up data; needs no BigQuery or Yahoo |
@@ -79,6 +80,12 @@ Repo → **Actions → Daily pipeline → Run workflow**:
 4. The schedule runs at **10:00pm New York, Monday–Friday**, all year (two UTC triggers; only the one matching New York's daylight-saving clock goes ahead). That is 1pm Sydney in the northern summer and 2pm in the northern winter.
 
 The website address is then `https://<your-user>.github.io/<repo>/`.
+
+### Publishing a page change quickly
+
+After changing only the page files (`docs/*.html`), run the workflow with **page-only**. It copies the data
+already on the website, checks it is complete, and publishes it with the new pages. Nothing is recalculated.
+Use **site-only** when a change needs new numbers (anything in `pipeline/`).
 
 ## Historical watchlist (Day menu)
 
