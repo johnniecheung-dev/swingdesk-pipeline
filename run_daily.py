@@ -53,7 +53,7 @@ def main():
     ap.add_argument("--no-write-bq", action="store_true")
     ap.add_argument("--site-only", action="store_true")
     ap.add_argument("--force-redownload", action="store_true",
-                    help="re-download the last stored days even if there is no new trading day")
+                    help="download the last stored day again too, even if there is no new trading day")
     ap.add_argument("--end-date", default=None, help="YYYY-MM-DD; default today (New York)")
     ap.add_argument("--backfill-watchlist", action="store_true",
                     help=f"rebuild the last {C.WL_HISTORY_MONTHS} months of watchlist_daily from stored prices")
@@ -74,36 +74,38 @@ def main():
                 return 0
 
             n_ok = dl.prices["ticker"].nunique()
+            n_blank = sum(1 for t in dl.failed if dl.failed[t] == download.BLANK_REASON)
+            n_other = len(dl.failed) - n_blank
             rep.section("Download", [
-                f"Window: {dl.start_date.date()} → {dl.latest_date.date()} "
-                f"(last {C.REDOWNLOAD_TRADING_DAYS} stored trading days re-downloaded)",
-                f"Tickers: {n_ok:,} downloaded, {len(dl.failed):,} failed, "
+                f"Window: {dl.start_date.date()} → {dl.latest_date.date()} (days after the last stored day, "
+                f"{dl.last_stored.date() if dl.last_stored is not None else 'none'}"
+                + (", which was downloaded again: full-redownload" if args.force_redownload else "") + ")",
+                f"Tickers: {n_ok:,} downloaded, {n_other:,} failed, {n_blank:,} blank (Yahoo sent no close), "
                 f"of {dl.attempted:,} listed ({len(dl.stale):,} were already stale before this run)",
-                f"Success rate: {dl.success_rate:.1%} (minimum {C.MIN_SUCCESS_RATE:.0%})",
+                f"Success rate: {dl.success_rate:.1%} (minimum {C.MIN_SUCCESS_RATE:.0%}; failed and blank both count against it)",
                 f"Rows: {len(dl.prices):,}",
-                "Blank rows dropped (no close from Yahoo; the next run re-downloads them): "
+                "Blank bars left out, by day: "
                 + (", ".join(f"{d}: {n:,}" for d, n in dl.blank_dropped.items()) or "none"),
+                "Failed or blank tickers are missing that day; the next run downloads their missing days again.",
             ])
             if dl.blank_dropped:
-                rep.warning("Yahoo returned bars with no close; dropped "
+                rep.warning("Yahoo sent bars with no close (left out): "
                             + ", ".join(f"{d}: {n:,}" for d, n in dl.blank_dropped.items()))
             if dl.backfilled:
-                rep.table("Backfilled (gap or no history before this run)",
+                rep.table("Caught up (missing days or no history before this run)",
                           pd.DataFrame([(t, v["from"] or "no history", v["rows"])
                                         for t, v in sorted(dl.backfilled.items())],
-                                       columns=["ticker", "downloaded from", "rows"]))
+                                       columns=["ticker", "last stored bar before", "rows"]))
             new_failed = {t: r for t, r in dl.failed.items() if t not in dl.stale}
             if new_failed:
-                rep.table("Failed tickers (not stale before this run)",
+                rep.table("Failed or blank tickers (not stale before this run)",
                           pd.DataFrame(sorted(new_failed.items()), columns=["ticker", "reason"]))
 
-            ref_rows = dl.prices[(dl.prices["ticker"] == C.REFERENCE_TICKER)
-                                 & (dl.prices["date"] == dl.latest_date.date())]
-            if dl.success_rate < C.MIN_SUCCESS_RATE or ref_rows.empty:
-                msg = (f"Safety check failed: success rate {dl.success_rate:.1%}"
-                       + ("" if not ref_rows.empty else f", {C.REFERENCE_TICKER} missing for "
-                                                       f"{dl.latest_date.date()}")
-                       + ". Nothing uploaded or published; the next run re-downloads these days.")
+            # Stop only when too many tickers failed or came back blank.
+            if dl.success_rate < C.MIN_SUCCESS_RATE:
+                msg = (f"Too many failed or blank downloads: {n_ok:,} good of {dl.expected:,} expected "
+                       f"({dl.success_rate:.1%}, minimum {C.MIN_SUCCESS_RATE:.0%}; {n_other:,} failed, "
+                       f"{n_blank:,} blank). Nothing uploaded or published; the next run tries these days again.")
                 rep.error(msg)
                 rep.section("Stopped", [msg])
                 rep.write()
@@ -116,7 +118,7 @@ def main():
             flags = splits.detect(dl.prices[["ticker", "date", "close"]], stored, dl.splits, dl.starts)
             rep.table("Possible splits — check before trusting RS", flags,
                       note="Flag only: nothing was adjusted. Fix with your own SQL, then the "
-                           "next run re-ranks RS for the re-downloaded days.")
+                           "next run re-ranks RS for the downloaded days.")
             if not flags.empty:
                 rep.warning(f"Possible splits: {', '.join(sorted(flags['ticker'].unique()))}")
 

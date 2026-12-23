@@ -13,13 +13,12 @@ SPLIT_FLAGS_TABLE = f"{PROJECT}.{DATASET}.split_flags"
 SITE_DIR = "docs"
 
 # ── Download (Yahoo Finance) ────────────────────────────────────────────
-REDOWNLOAD_TRADING_DAYS = 5      # fix #7: re-download the last N trading days every run
 BACKFILL_NEW_YEARS      = 10     # history downloaded for a listed ticker with no stored bars
 MIN_INTERVAL            = 0.5    # seconds between any two Yahoo requests (all threads)
 MAX_WORKERS             = 5
 MAX_RETRIES             = 3
 RETRY_PASS_PAUSE_SEC    = 45     # pause before the second pass over failed tickers
-MIN_SUCCESS_RATE        = 0.97   # below this, nothing is uploaded or published
+MIN_SUCCESS_RATE        = 0.97   # share of tickers with a good bar (not failed, not blank); below this nothing is uploaded or published
 MARKET_CLOSE_BUFFER     = "16:30"  # New York time; a bar dated today is dropped before this
 REFERENCE_TICKER        = "SPY"  # used to detect weekends / holidays
 MAX_TICKER_LEN          = 8

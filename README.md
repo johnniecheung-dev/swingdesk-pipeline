@@ -2,7 +2,7 @@
 
 This runs every weekday after the US close on GitHub Actions (free). It does five steps in order:
 
-1. **Download.** Gets daily bars from Yahoo for every listed ticker in `company_profile`. It re-downloads the last 5 stored trading days each time.
+1. **Download.** Gets daily bars from Yahoo for every listed ticker in `company_profile`. It downloads only the days after the last stored day (like the original Colab script); a ticker that failed or came back blank is caught up on the next run. The upload stops only if fewer than 97% of tickers have a good bar.
 2. **Upload.** Loads them into BigQuery: staging table, MERGE, `days_of_history`, RS and RS 3M.
 3. **Breadth.** Builds the Momentum Breadth Dashboard data (`docs/data.json`).
 4. **Watchlist.** Builds the watchlist and chart data (`docs/watchlist_data.js`).

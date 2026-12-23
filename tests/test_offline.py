@@ -114,11 +114,12 @@ D.fetch_ticker = fake_fetch
 D.C.RETRY_PASS_PAUSE_SEC = 0
 r = D.run(FakeClient(), end_date="2026-12-21")
 print("asked starts:", asked); print("backfilled:", r.backfilled); print("stale:", r.stale)
-assert asked["OLD"] == pd.Timestamp("2026-12-14").date() and asked["SPY"] == pd.Timestamp("2026-12-14").date()
-assert asked["GAP"] == pd.Timestamp("2026-01-16").date()
-assert asked["NEW"] <= pd.Timestamp("2016-12-22").date()
+# new days only: the day after the last stored day (Fri 18 Dec -> from Sat 19 Dec)
+assert asked["OLD"] == pd.Timestamp("2026-12-19").date() and asked["SPY"] == pd.Timestamp("2026-12-19").date()
+assert asked["GAP"] == pd.Timestamp("2026-01-17").date()
+assert asked["NEW"] <= (pd.Timestamp.now(tz="America/New_York").tz_localize(None).normalize() - pd.DateOffset(years=10)).date()
 assert set(r.backfilled) == {"GAP", "NEW"} and not r.stale
-assert r.prices[r.prices.ticker == "OLD"].date.min() == pd.Timestamp("2026-12-14").date()
+assert r.prices[r.prices.ticker == "OLD"].date.min() == pd.Timestamp("2026-12-21").date()
 assert "VIX" in set(r.prices.ticker)
 print("ALL OFFLINE CHECKS PASSED")
 
