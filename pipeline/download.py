@@ -105,6 +105,9 @@ def fetch_ticker(ticker, start_ts, end_ts, today_ny, drop_today):
             df = pd.DataFrame({"date": dates, "open": q.get("open"), "high": q.get("high"),
                                "low": q.get("low"), "close": q.get("close"),
                                "volume": q.get("volume")})
+            # Drop entries without a close BEFORE de-duplicating: in the evening Yahoo can add an empty
+            # entry for the overnight session with the same date, which would replace the real day bar.
+            df = df[pd.to_numeric(df["close"], errors="coerce").notna()]
             df = df.sort_values("date").drop_duplicates("date", keep="last")
             if drop_today:
                 df = df[df["date"] < today_ny]
