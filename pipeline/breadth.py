@@ -44,6 +44,7 @@ WITH base AS (
 windowed AS (
     SELECT ticker, date, close, rs_rating, sector,
         ROW_NUMBER() OVER w AS rn,
+        SAFE_DIVIDE(close - LAG(close, 1) OVER w, LAG(close, 1) OVER w) * 100 AS ret_1d,
         SAFE_DIVIDE(close - LAG(close, 65) OVER w, LAG(close, 65) OVER w) * 100 AS ret_65d,
         SAFE_DIVIDE(close - LAG(close, 21) OVER w, LAG(close, 21) OVER w) * 100 AS ret_21d,
         SAFE_DIVIDE(close - LAG(close, 13) OVER w, LAG(close, 13) OVER w) * 100 AS ret_13d,
@@ -109,9 +110,12 @@ def daily_breadth(df):
     rs_num = pd.to_numeric(df["rs_rating"], errors="coerce")
     rs_cohort = pd.to_numeric(df["rs_max_cohort"], errors="coerce")
     is_ldr = rs_cohort >= C.LEADERS_RS_MIN
+    ret_1d = pd.to_numeric(df["ret_1d"], errors="coerce").round(6)   # rounded so an exact 4% move counts
     pct_off_hi = (df["close"] / df["high_52w"] - 1) * 100
 
     d = df.assign(
+        up1=(ret_1d >= C.BIG_MOVE_1D).astype(int),
+        dn1=(ret_1d <= -C.BIG_MOVE_1D).astype(int),
         up65=(df["ret_65d"] >= 25).astype(int),
         up21=(df["ret_21d"] >= C.THRESHOLD_21D).astype(int),
         up13=(df["ret_13d"] >= C.THRESHOLD_13D).astype(int),
@@ -131,7 +135,8 @@ def daily_breadth(df):
         is_momentum_pool=((df["ret_65d"] >= C.FILTER_RET_65D) & (rs_num >= C.FILTER_RS)).astype(int),
     )
     out = (d.groupby("date")
-             .agg(count_65d=("up65", "sum"), count_21d=("up21", "sum"), count_13d=("up13", "sum"),
+             .agg(count_up1=("up1", "sum"), count_dn1=("dn1", "sum"),
+                  count_65d=("up65", "sum"), count_21d=("up21", "sum"), count_13d=("up13", "sum"),
                   count_dn65=("dn65", "sum"), count_dn21=("dn21", "sum"), count_dn13=("dn13", "sum"),
                   sum_ma50=("abv50", "sum"), n_ma50=("has50", "sum"),
                   sum_ma200=("abv200", "sum"), n_ma200=("has200", "sum"),
@@ -218,7 +223,7 @@ def _num(v, nd=3):
     return round(float(v), nd)
 
 
-BREADTH_FIELDS = ["count_65d", "count_21d", "count_13d", "count_dn65", "count_dn21", "count_dn13",
+BREADTH_FIELDS = ["count_up1", "count_dn1", "count_65d", "count_21d", "count_13d", "count_dn65", "count_dn21", "count_dn13",
                   "pct_ma50", "pct_ma200", "new_highs", "new_lows", "net_highs", "net_highs_ma",
                   "n_stocks", "leaders_total", "ldr_pct_pressure", "ldr_pct_pressure_ma",
                   "ldr_pct_abv50", "momentum_pool", "ratio_65d", "ratio_21d", "ratio_13d"]
@@ -236,6 +241,7 @@ def to_json(breadth, top20, sectors, generated_at):
             "LEADERS_RS": C.LEADERS_RS_MIN, "COHORT_DAYS": C.LEADERS_COHORT_DAYS,
             "OFF_HI": C.LEADERS_PRESSURE_OFF_HI, "TH21": C.THRESHOLD_21D, "TH13": C.THRESHOLD_13D,
             "CONFIRM_DAYS": C.REGIME_CONFIRM_DAYS,
+            "MOVE_1D": C.BIG_MOVE_1D, "MOVE_QUIET": C.BIG_MOVE_QUIET_PCT,
             "SECTOR_MOD": C.SECTOR_MODERATE, "SECTOR_STRONG": C.SECTOR_STRONG,
         },
         "breadth": [{"date": r.date.strftime("%Y-%m-%d"),

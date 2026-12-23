@@ -45,6 +45,9 @@ Q1_LOOKBACK_DAYS = 2300  # calendar days pulled for long windows (display + warm
 THRESHOLD_21D = 15.0
 THRESHOLD_13D = 15.0
 
+BIG_MOVE_1D        = 4.0   # 1-day pane: count stocks up / down at least this % on the day
+BIG_MOVE_QUIET_PCT = 4.0   # its columns are lighter when both counts are under this % of all stocks
+
 BULL_RATIO_65D = 1.5
 BEAR_RATIO_65D = 1.0
 MA50_BULL      = 55.0

@@ -60,7 +60,7 @@ b = df[df.date >= first].sort_values(["ticker", "date"]).copy()
 b["sector"] = np.where(b.ticker.str[-1].isin(list("02468")), "Technology", "Unknown")
 g = b.groupby("ticker")["close"]
 b["rn"] = b.groupby("ticker").cumcount() + 1
-for n in (65, 21, 13): b[f"ret_{n}d"] = g.pct_change(n) * 100
+for n in (65, 21, 13, 1): b[f"ret_{n}d"] = g.pct_change(n) * 100
 b["ma50"] = g.transform(lambda s: s.rolling(50).mean()); b["ma200"] = g.transform(lambda s: s.rolling(200).mean())
 b["high_52w"] = g.transform(lambda s: s.rolling(252).max()); b["low_52w"] = g.transform(lambda s: s.rolling(252).min())
 b["rs_max_cohort"] = b.groupby("ticker")["rs_rating"].transform(lambda s: s.rolling(20, min_periods=1).max())
@@ -72,7 +72,11 @@ assert br.date.min() >= pd.Timestamp(target) - pd.Timedelta(days=C.DISPLAY_DAYS)
 txt = breadth.to_json(br, top20, sec, "2026-12-19T00:00:00+00:00")
 d = json.loads(txt)
 live = json.loads(open("/home/user/site_orig/index.html").read().split('<script id="data" type="application/json">')[1].split("</script>")[0])
-assert set(d["breadth"][0]) == set(live["breadth"][0]), set(d["breadth"][0]) ^ set(live["breadth"][0])
+assert set(d["breadth"][0]) ^ set(live["breadth"][0]) <= {"count_up1", "count_dn1"}, set(d["breadth"][0]) ^ set(live["breadth"][0])
+b1 = b[b.date == b.date.max()]   # 1-day 4% counts, checked against a direct count
+assert d["breadth"][-1]["count_up1"] == int((b1.ret_1d >= 4).sum()) > 0
+assert d["breadth"][-1]["count_dn1"] == int((b1.ret_1d <= -4).sum()) > 0
+assert " LAG(close, 1) OVER w) * 100 AS ret_1d" in breadth.q1_sql(target)
 if d["top20"]: assert set(d["top20"][0]) == set(live["top20"][0])
 assert set(d["sectors"][0]) == set(live["sectors"][0])
 print("breadth:", len(d["breadth"]), "days", d["breadth"][0]["date"], "→", d["breadth"][-1]["date"],

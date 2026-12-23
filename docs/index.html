@@ -172,10 +172,12 @@ const CFG = Object.assign({
   MA50_BULL: 55, MA50_BEAR: 40,
   CASCADE_65: 1.5, CASCADE_13: 0.7,
   LEADERS_RS: 90, COHORT_DAYS: 20, OFF_HI: -15,
+  MOVE_1D: 4, MOVE_QUIET: 4,
   TH21: 15, TH13: 15, CONFIRM_DAYS: 3,
 }, DATA.config || {});
 
-const ALL = DATA.breadth.map(r => ({ ...r, d: new Date(r.date + 'T00:00:00') }));
+const ALL = DATA.breadth.map(r => ({ ...r, d: new Date(r.date + 'T00:00:00'),
+  dn1_neg: r.count_dn1 == null ? null : -r.count_dn1 }));   // drawn below zero
 const LAST = ALL[ALL.length - 1];
 
 const REG = {
@@ -238,7 +240,14 @@ function renderHeader() {
 }
 
 // ── Time-series panels ──────────────────────────────────────
+const fmtAbs = v => v == null ? '—' : fmtInt(Math.abs(v));
+const quietDay = r => Math.max(r.count_up1, r.count_dn1) < CFG.MOVE_QUIET / 100 * r.n_stocks;
 const PANELS = [
+  { id: 'p1', title: `1 day: stocks up or down ${CFG.MOVE_1D}%+ on the day`,
+    desc: `Lighter columns = quiet day: up and down are both under ${CFG.MOVE_QUIET}% of all stocks.`,
+    series: [ { key: 'count_up1', label: `Up ≥${CFG.MOVE_1D}%`, type: 'bar', c: '--up', cNeg: '--up' },
+              { key: 'dn1_neg', label: `Down ≥${CFG.MOVE_1D}%`, type: 'bar', c: '--down', cNeg: '--down' } ],
+    op: r => quietDay(r) ? .3 : .9, share: true, fmt: fmtAbs, zero: true, refs: [ { y: 0 } ] },
   { id: 'p65', title: 'Quarter: stocks up or down 25%+ in 65 trading days', desc: 'Main regime signal. Ratio = up ÷ down.',
     ratio: 'ratio_65d', ratioLbl: 'Quarter ratio',
     series: [ { key: 'count_65d', label: 'Up ≥25%', type: 'area', c: '--up' },
@@ -269,6 +278,8 @@ const PANELS = [
   { id: 'ppool', title: 'Momentum pool size', desc: 'Stocks up ≥25% in 65 days and RS ≥90.',
     series: [ { key: 'momentum_pool', label: 'Stocks in pool', type: 'area', c: '--s1' } ], fmt: fmtInt, zero: true },
 ];
+
+if (LAST.count_up1 == null) PANELS.shift();   // data.json from before the 1-day counts
 
 let VIS = ALL.slice(-252);   // default 1Y
 const STATE = {};
@@ -335,7 +346,7 @@ function renderPanel(p) {
   // grid + y labels
   for (const t of ticks) {
     g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)" stroke-width="1"/>`;
-    g += `<text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${p.fmt === fmtPct ? t + '%' : p.fmt === fmtSigned ? fmtSigned(t) : fmtInt(t)}</text>`;
+    g += `<text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${p.fmt === fmtPct ? t + '%' : p.fmt === fmtSigned ? fmtSigned(t) : p.fmt === fmtAbs ? fmtAbs(t) : fmtInt(t)}</text>`;
   }
   // x ticks: first trading day of each month (every 2nd month over 6 months, quarters over 1Y, years over 3Y)
   const every = n > 800 ? 12 : n > 300 ? 3 : n > 150 ? 2 : 1;
@@ -365,7 +376,7 @@ function renderPanel(p) {
       for (let i = 0; i < n; i++) {
         const v = rows[i][s.key]; if (v == null) continue;
         const yy = y(v), top = Math.min(yy, base), h = Math.max(1, Math.abs(yy - base));
-        g += `<rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${h}" fill="var(${v >= 0 ? s.c : s.cNeg})" fill-opacity=".55"/>`;
+        g += `<rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${h}" fill="var(${v >= 0 ? s.c : s.cNeg})" fill-opacity="${p.op ? p.op(rows[i]) : .55}"/>`;
       }
     } else {
       let d = '', pts = [];
@@ -433,7 +444,7 @@ function hoverAll(i, srcId, ev) {
   for (const s of p.series) {
     const v = row[s.key];
     const c = s.type === 'bar' ? (v >= 0 ? s.c : s.cNeg) : s.c;
-    h += `<div class="r"><span class="k"><span class="dot" style="background:var(${c})"></span>${s.label}</span><b>${p.fmt(v)}</b></div>`;
+    h += `<div class="r"><span class="k"><span class="dot" style="background:var(${c})"></span>${s.label}</span><b>${p.fmt(v)}${p.share && v != null ? ` (${(Math.abs(v) / row.n_stocks * 100).toFixed(1)}%)` : ''}</b></div>`;
   }
   if (p.ratio) h += `<div class="r"><span class="k">${p.ratioLbl}</span><b>${fmtX(row[p.ratio])}</b></div>`;
   h += `<div class="reg">${reg.icon} ${reg.label}${row.regime_raw !== row.regime ? ' (raw: ' + REG[row.regime_raw].label + ')' : ''}</div>`;
