@@ -79,7 +79,12 @@ def main():
                 f"of {dl.attempted:,} listed ({len(dl.stale):,} were already stale before this run)",
                 f"Success rate: {dl.success_rate:.1%} (minimum {C.MIN_SUCCESS_RATE:.0%})",
                 f"Rows: {len(dl.prices):,}",
+                "Blank rows dropped (no close from Yahoo; the next run re-downloads them): "
+                + (", ".join(f"{d}: {n:,}" for d, n in dl.blank_dropped.items()) or "none"),
             ])
+            if dl.blank_dropped:
+                rep.warning("Yahoo returned bars with no close; dropped "
+                            + ", ".join(f"{d}: {n:,}" for d, n in dl.blank_dropped.items()))
             if dl.backfilled:
                 rep.table("Backfilled (gap or no history before this run)",
                           pd.DataFrame([(t, v["from"] or "no history", v["rows"])

@@ -68,6 +68,7 @@ class DownloadResult:
     stale: dict = field(default_factory=dict)    # ticker -> last stored date (or None)
     starts: dict = field(default_factory=dict)   # stored ticker name -> first date downloaded
     backfilled: dict = field(default_factory=dict)  # ticker -> {"from": last stored date or None, "rows": n}
+    blank_dropped: dict = field(default_factory=dict)  # date -> rows dropped because Yahoo gave no close
     message: str = ""
 
     @property
@@ -256,6 +257,12 @@ def run(client, end_date=None):
         prices[c] = pd.to_numeric(prices[c], errors="coerce").astype(float)
     prices["volume"] = pd.to_numeric(prices["volume"], errors="coerce").round().astype("Int64")
 
+    # Yahoo sometimes returns a day with no values. Never store a bar without a close: leave the day
+    # missing instead, and the next run (which re-downloads the last few days) fills it in.
+    blank = prices["close"].isna()
+    blank_dropped = {d.date(): int(n) for d, n in prices.loc[blank, "date"].value_counts().sort_index().items()}
+    prices = prices[~blank].reset_index(drop=True)
+
     # Still stale after this download: listed, but no bar in the last STALE_TRADING_DAYS
     fresh = set(prices.loc[prices["date"] >= stale_since, "ticker"])
     stale = {t: (None if last.get(_key(t)) is None else last[_key(t)].date())
@@ -270,4 +277,5 @@ def run(client, end_date=None):
                          start_date=start, latest_date=latest, stale=stale)
     res.starts = {_key(t): d.date() for t, d in starts.items()}
     res.backfilled = backfilled
+    res.blank_dropped = blank_dropped
     return res
