@@ -75,6 +75,7 @@ Measured with read-only workflow modes (all on main, run them from the Actions p
   entry next open, chandelier stop, 20-day outcome; tables by year, regime, setup numbers.
 - `lp-design` (years, optional to): new designs, each with a 5-day-low stop, under three exits.
 - `rs-coverage`: RS ratings per year in `stock_daily_metrics` (present 2001–2026 on ~95% of rows).
+- `portfolio-test` (no inputs): simulated $100k account, 2016 → today, against SPY buy-and-hold.
 
 Runs and results:
 
@@ -106,3 +107,40 @@ Conclusions:
   as the chandelier (~9–10%).
 - Avoid further entry tweaks on the same data (overfitting risk).
 - Older years are survivorship-biased: compare versions with each other, not absolute returns.
+
+## Portfolio test (Dec 2026): no portfolio beat SPY
+
+`portfolio-test` (`pipeline/portfolio_test.py`) simulates one account per entry set and sizing.
+
+Rules (the owner's, fixed before running):
+- Account: $100k, at most 10 positions, each ≤ 10% of the account. One position per stock;
+  a stock can be bought again only after it is fully sold.
+- Entries: highest RS first; only stocks with a 20-day average dollar volume ≥ $10M (added in the
+  second run).
+- Stops and exits: pad (5-day-low) stop; at +1R, breakeven and a trail on a close below EMA20.
+- Earnings: no entry within 10 trading days of a report; before a report, sell half if ≥ 2R up,
+  otherwise sell all.
+- Costs: 0.1% per side.
+- Entry sets: LP, all signals (LP/EPR/BF/PP), the 5-day-high breakout (BO), stock newly on the watchlist (NEW).
+- Sizing: each entry set with regime sizing (1% / 0.5% / 0.25%) and with flat 1% risk.
+
+Pass bar: CAGR above SPY, drawdown no deeper than SPY's, at least 7 of 11 years positive.
+
+Results, run 51214486981, with the liquidity filter. SPY (price only) made 14.2% a year with a −33.7%
+drawdown.
+
+| Portfolio | CAGR | Max drawdown | CAGR without its biggest winner |
+|---|---|---|---|
+| LP regime / flat | 5.0% / 5.7% | −35% / −41% | 3.6% / 4.3% |
+| ALL regime / flat | 9.1% / 13.6% | −43% / −49% | 7.1% / 11.7% |
+| BO regime / flat | 10.0% / 16.2% | −30% / −47% | 8.8% / 12.4% |
+| NEW regime / flat | 9.1% / 12.5% | −32% / −38% | 7.6% / 11.1% |
+
+None passed.
+
+- **The first run had no liquidity filter** (51115514580) and showed up to 29.7% a year. Most of that came
+  from one illiquid spike, RGC in Apr 2025: about $965k of the $1.73M end value.
+- **The filter removed 20–40% of signals in 2016–2024 but only 3–10% in 2025–26.** Possibly missing volume
+  data in older years: a stock with no volume counts as illiquid.
+- **Conclusion:** traded mechanically under these rules, the signals earned less than holding SPY, usually
+  with deeper drawdowns. LP was the weakest entry set.
