@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "full = download + upload + website; site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published; lp-study = read-only, measure Launch Pad quality (years + to fields), nothing published; rs-coverage = read-only, count RS ratings per year; lp-design = read-only, test new Launch Pad designs and exits (years + to fields); portfolio-test = read-only, simulated account 2016 → today vs SPY"
+        description: "full = download + upload + website; full-redownload = same as full, but re-downloads the last stored days even with no new trading day (to repair bad data); site-only = rebuild website from BigQuery; dry-run = download and report, no BigQuery writes; watchlist-backfill = rebuild 24 months of watchlist history, then the website; lp-explain = read-only, show each Launch Pad check for one stock (fill in the three fields below), nothing published; lp-study = read-only, measure Launch Pad quality (years + to fields), nothing published; rs-coverage = read-only, count RS ratings per year; lp-design = read-only, test new Launch Pad designs and exits (years + to fields); portfolio-test = read-only, simulated account 2016 → today vs SPY"
         type: choice
-        options: [full, site-only, dry-run, watchlist-backfill, lp-explain, lp-study, rs-coverage, lp-design, portfolio-test]
+        options: [full, full-redownload, site-only, dry-run, watchlist-backfill, lp-explain, lp-study, rs-coverage, lp-design, portfolio-test]
         default: full
       ticker:
         description: "lp-explain only: ticker, e.g. AZTA"
@@ -100,6 +100,7 @@ jobs:
             lp-design)  python -m pipeline.lp_design "$LPS_YEARS" "$LPX_TO"; exit 0 ;;
             portfolio-test) python -m pipeline.portfolio_test; exit 0 ;;
             rs-coverage) python -m pipeline.rs_coverage; exit 0 ;;
+            full-redownload) python run_daily.py --force-redownload ;;
             site-only) python run_daily.py --site-only ;;
             dry-run)   python run_daily.py --no-write-bq ;;
             watchlist-backfill) python run_daily.py --site-only --backfill-watchlist ;;

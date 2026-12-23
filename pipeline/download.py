@@ -184,7 +184,8 @@ def _run_pass(tickers, starts, end_ts, today_ny, drop_today):
     return frames, splits, failed
 
 
-def run(client, end_date=None):
+def run(client, end_date=None, force=False):
+    """force: download the last stored days again even when Yahoo has no new trading day."""
     now_ny = pd.Timestamp.now(tz=NY)
     today_ny = now_ny.tz_localize(None).normalize()
     end = pd.Timestamp(end_date).normalize() if end_date else today_ny
@@ -206,7 +207,7 @@ def run(client, end_date=None):
     if err or ref.empty:
         raise RuntimeError(f"Reference ticker {C.REFERENCE_TICKER} failed: {err}")
     latest = ref["date"].max()
-    if last_stored is not None and latest <= last_stored:
+    if not force and last_stored is not None and latest <= last_stored:
         return DownloadResult(status="no_new_day", latest_date=latest, start_date=start,
                               message=f"No new trading day: {C.REFERENCE_TICKER}'s latest bar is "
                                       f"{latest.date()}, already stored.")

@@ -52,6 +52,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-write-bq", action="store_true")
     ap.add_argument("--site-only", action="store_true")
+    ap.add_argument("--force-redownload", action="store_true",
+                    help="re-download the last stored days even if there is no new trading day")
     ap.add_argument("--end-date", default=None, help="YYYY-MM-DD; default today (New York)")
     ap.add_argument("--backfill-watchlist", action="store_true",
                     help=f"rebuild the last {C.WL_HISTORY_MONTHS} months of watchlist_daily from stored prices")
@@ -65,7 +67,7 @@ def main():
     try:
         if not args.site_only:
             # ── 1. Download ──────────────────────────────────────────────
-            dl = download.run(client, end_date=args.end_date)
+            dl = download.run(client, end_date=args.end_date, force=args.force_redownload)
             if dl.status == "no_new_day":
                 rep.section("Nothing to do", [dl.message, "Nothing was uploaded or published."])
                 rep.write()
