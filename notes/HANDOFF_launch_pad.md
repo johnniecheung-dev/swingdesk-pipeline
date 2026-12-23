@@ -214,6 +214,25 @@ loss, but lowered CAGR in both periods.
 Trades signalled in a BEAR regime averaged +2.25%, the best of the three regimes: the regime lags, and
 it removes good early entries.
 
+**Breakout test (BO, failed):** the owner's Script 2D is 2B with the LP signal replaced by a plain
+breakout: close above the highest high of the previous 5 days, buy at the next open, at most one signal per
+stock every 10 bars. Everything else is unchanged. Pass bar, set beforehand: ≥ 2 points a year above the LP
+base, a drawdown no deeper, and better in both halves.
+
+| | LP base | BO |
+|---|---|---|
+| CAGR | 12.2% | 12.0% |
+| Max drawdown | −31.6% (Feb 2021 – Jan 2023) | −29.6% (Jan – Dec 2026) |
+| 2015–2020 / 2021–2026, a year | 18.1% / 6.1% | 19.1% / 5.0% |
+| Win rate / payoff | 43.9% / 1.75× | 43.9% / 1.65× |
+
+BO by year: 2015 0.7, 2016 20.6, 2017 22.5, 2018 17.4, 2019 12.6, 2020 45.3, 2021 15.5, 2022 −13.1,
+2023 6.4, 2024 9.2, 2025 21.1, 2026 −4.9 (%).
+
+BO fails the bar: it is about equal to LP. So the LP setup is neither the edge nor a drag; the result comes
+from the filters (RS, breadth) and the exit. BO is not added to the watchlist. LP and BO do well in different
+years; running both together was not tested, and would need its own pass bar first.
+
 **Conclusions and decisions:**
 - **Not curve-fitted.** Every neighbouring setting stays within about 1.7 points of the base.
 - **The breadth filter is the main edge.** Without it, returns roughly halve.
