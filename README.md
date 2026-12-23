@@ -39,7 +39,7 @@ Possible splits are also appended to the BigQuery table `market_data.split_flags
 | `pipeline/breadth.py` | Breadth v2.8 logic, without the PNG |
 | `pipeline/watchlist.py` | Watchlist logic, without the PDF |
 | `pipeline/history.py` | Historical watchlist: `watchlist_daily` table, 24-month rebuild, Day menu files |
-| `docs/` | The website: `index.html` (breadth) and `watchlist.html` |
+| `docs/` | The website: `index.html` (breadth), `watchlist.html` and `sectors.html` (sector and industry breakdown) |
 | `.github/workflows/daily.yml` | The schedule |
 | `tests/test_offline.py` | Checks on made-up data; needs no BigQuery or Yahoo |
 

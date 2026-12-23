@@ -129,15 +129,6 @@ td.muted, .muted { color: var(--text-secondary); }
 .chart text.end { font-weight: 600; fill: var(--text-primary); }
 .chart text.sig { font-size: 10px; font-weight: 800; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
 
-.sectors { margin-top: 12px; padding: 14px 16px; }
-.sectors h2 { font-size: 15px; margin: 0 0 2px; }
-.sec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 28px; margin-top: 10px; }
-.brow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 26px; gap: 8px; align-items: center; font-size: 12.5px; padding: 2px 0; }
-.brow.sec { font-weight: 700; margin-top: 6px; }
-.brow.ind { color: var(--text-secondary); padding-left: 12px; }
-.brow .bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--s1); }
-.brow.ind .bar { background: color-mix(in srgb, var(--s1) 45%, var(--surface)); }
-.brow .n { text-align: right; }
 .foot { color: var(--text-secondary); font-size: 11.5px; margin-top: 10px; }
 #tip { position: fixed; pointer-events: none; z-index: 10; display: none; background: color-mix(in srgb, var(--surface) 72%, transparent); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.10); padding: 8px 10px; font-size: 12px; min-width: 200px; }
 #tip .d { font-weight: 700; margin-bottom: 4px; }
@@ -149,7 +140,7 @@ td.muted, .muted { color: var(--text-secondary); }
 </head>
 <body>
 <div class="wrap">
-  <nav class="pages"><a href="index.html">Market breadth</a><a href="watchlist.html" aria-current="page">Watchlist</a></nav>
+  <nav class="pages"><a href="index.html">Market breadth</a><a href="watchlist.html" aria-current="page">Watchlist</a><a href="sectors.html">Sectors</a></nav>
   <header class="top">
     <h1 id="title">Watchlist</h1>
     <div class="meta"><label class="daypick" id="daypick" hidden>Day <select id="day" aria-label="Watchlist day"></select></label><span id="criteria"></span>
@@ -187,11 +178,6 @@ td.muted, .muted { color: var(--text-secondary); }
     </section>
   </div>
 
-  <section class="card sectors">
-    <h2>Sector and industry breakdown</h2>
-    <div class="muted" style="font-size:12.5px">Qualified stocks by sector, then industry</div>
-    <div class="sec-grid" id="sectors"></div>
-  </section>
   <p class="foot" id="foot"></p>
 </div>
 <div id="tip" role="tooltip"></div>
@@ -619,17 +605,6 @@ function renderStock() {
   }
 }
 
-// ── sectors ───────────────────────────────────────────────
-function renderSectors() {
-  const map = {};
-  for (const r of ROWS) { const s = r.Sector || 'Unknown', i = r.Industry || 'Unknown'; (map[s] ??= {})[i] = (map[s][i] || 0) + 1; }
-  const secs = Object.entries(map).map(([s, inds]) => [s, Object.entries(inds).sort((a, b) => b[1] - a[1]), Object.values(inds).reduce((a, b) => a + b, 0)]).sort((a, b) => b[2] - a[2]);
-  const max = secs[0][2];
-  document.getElementById('sectors').innerHTML = secs.map(([s, inds, n]) =>
-    `<div><div class="brow sec"><span>${esc(s)}</span><span><div class="bar" style="width:${n / max * 100}%"></div></span><span class="n">${n}</span></div>` +
-    inds.map(([i, c]) => `<div class="brow ind"><span>${esc(i)}</span><span><div class="bar" style="width:${c / max * 100}%"></div></span><span class="n">${c}</span></div>`).join('') + '</div>').join('');
-}
-
 document.getElementById('foot').textContent =
   'Updated automatically after each US trading day. Use the Day menu to see the list on any of the last 24 months. "Last 5d" shows signals from the previous 4 sessions. ⚑ = earnings within 7 days. Keys: ↑/↓ or j/k to step through stocks. Drag the divider between the list and the chart to resize; double-click it to switch between narrow and normal.' +
   (WL.dup.length ? ` Data note: ${WL.dup.join(', ')} had every day duplicated in the source data; duplicates were removed here, but its indicators were calculated on the duplicated rows and may be off.` : '');
@@ -681,7 +656,7 @@ split.addEventListener('keydown', e => {
 addEventListener('hashchange', () => { const t = decodeURIComponent(location.hash.slice(1)).toUpperCase(); if (t !== SEL && BY[t]) select(t, true); });
 
 function showDay() {
-  renderHead(); fillSectors(); renderTiles(); renderList(); renderSectors();
+  renderHead(); fillSectors(); renderTiles(); renderList();
   const keep = SEL && BY[SEL] ? SEL : VIEW[0]?.Ticker;
   if (keep) select(keep, true);
   else { SEL = null; ['sh', 'sdesc', 'stats', 'panels'].forEach(id => document.getElementById(id).innerHTML = ''); }
@@ -705,7 +680,6 @@ daySel.addEventListener('change', () => {
 
 renderTiles();
 renderList();
-renderSectors();
 const fromHash = decodeURIComponent(location.hash.slice(1)).toUpperCase();
 select(BY[fromHash] ? fromHash : VIEW[0].Ticker, true);
 }

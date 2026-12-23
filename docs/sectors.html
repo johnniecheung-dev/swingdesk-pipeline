@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sector and Industry Breakdown</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9; --surface: #ffffff; --border: #e3e5e8; --grid: #ececec; --axis: #c9c9c9;
+  --text-primary: #191919; --text-secondary: #666666;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --up: #257de0; --down: #ec4647;
+  --warn: #fbb315;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #111111; --surface: #191919; --border: #2c2c2c; --grid: #262626; --axis: #444444;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --up: #338ced; --down: #eb6263;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111; --surface: #191919; --border: #2c2c2c; --grid: #262626; --axis: #444444;
+  --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+  --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  --up: #338ced; --down: #eb6263;
+}
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0; background: var(--bg); color: var(--text-primary);
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums; overflow-x: clip;
+}
+.wrap { max-width: 1440px; margin: 0 auto; padding: 16px 20px 48px; }
+nav.pages { display: flex; gap: 4px; margin-bottom: 12px; }
+nav.pages a { text-decoration: none; color: var(--text-secondary); padding: 5px 12px; border-radius: 8px; font-size: 13px; border: 1px solid transparent; }
+nav.pages a[aria-current="page"] { color: var(--text-primary); background: var(--surface); border-color: var(--border); font-weight: 600; }
+header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+header.top h1 { font-size: 20px; margin: 0; }
+header.top .meta { color: var(--text-secondary); font-size: 13px; }
+.daypick { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; }
+.daypick select { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 7px; padding: 3px 6px; }
+.daypick[hidden] { display: none; }
+.histnote { font-size: 12px; color: var(--text-secondary); margin: -4px 0 10px; }
+.histnote[hidden] { display: none; }
+button.theme { background: none; border: 1px solid var(--border); color: var(--text-secondary); border-radius: 6px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12px; margin-left: 10px; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.muted { color: var(--text-secondary); }
+.sectors { margin-top: 12px; padding: 14px 16px; }
+.sectors h2 { font-size: 15px; margin: 0 0 2px; }
+.sec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 28px; margin-top: 10px; }
+.brow { display: grid; grid-template-columns: minmax(0, 1fr) 120px 26px; gap: 8px; align-items: center; font-size: 12.5px; padding: 2px 0; }
+.brow.sec { font-weight: 700; margin-top: 6px; }
+.brow.ind { color: var(--text-secondary); padding-left: 12px; }
+.brow .bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--s1); }
+.brow.ind .bar { background: color-mix(in srgb, var(--s1) 45%, var(--surface)); }
+.brow .n { text-align: right; }
+.foot { color: var(--text-secondary); font-size: 11.5px; margin-top: 10px; }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="pages"><a href="index.html">Market breadth</a><a href="watchlist.html">Watchlist</a><a href="sectors.html" aria-current="page">Sectors</a></nav>
+  <header class="top">
+    <h1 id="title">Sectors</h1>
+    <div class="meta"><label class="daypick" id="daypick" hidden>Day <select id="day" aria-label="Watchlist day"></select></label><span id="criteria"></span>
+      <button class="theme" id="themeBtn" type="button">Light / dark</button></div>
+  </header>
+
+  <section class="card sectors">
+    <h2>Sector and industry breakdown</h2>
+    <div class="muted" style="font-size:12.5px">Qualified watchlist stocks by sector, then industry</div>
+    <div class="sec-grid" id="sectors"></div>
+  </section>
+  <p class="foot">Updated automatically after each US trading day. Use the Day menu to see the breakdown on any of the last 24 months.</p>
+</div>
+
+<script src="watchlist_data.js"></script>
+<script>
+{
+const WL = window.WL;
+let ROWS = WL.rows;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDate = s => new Date(s + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+function renderSectors() {
+  if (!ROWS.length) { document.getElementById('sectors').innerHTML = '<p class="muted">No qualified stocks on this day.</p>'; return; }
+  const map = {};
+  for (const r of ROWS) { const s = r.Sector || 'Unknown', i = r.Industry || 'Unknown'; (map[s] ??= {})[i] = (map[s][i] || 0) + 1; }
+  const secs = Object.entries(map).map(([s, inds]) => [s, Object.entries(inds).sort((a, b) => b[1] - a[1]), Object.values(inds).reduce((a, b) => a + b, 0)]).sort((a, b) => b[2] - a[2]);
+  const max = secs[0][2];
+  document.getElementById('sectors').innerHTML = secs.map(([s, inds, n]) =>
+    `<div><div class="brow sec"><span>${esc(s)}</span><span><div class="bar" style="width:${n / max * 100}%"></div></span><span class="n">${n}</span></div>` +
+    inds.map(([i, c]) => `<div class="brow ind"><span>${esc(i)}</span><span><div class="bar" style="width:${c / max * 100}%"></div></span><span class="n">${c}</span></div>`).join('') + '</div>').join('');
+}
+
+function show(rows, asof, past) {
+  ROWS = rows;
+  document.getElementById('title').textContent = 'Sectors — ' + fmtDate(asof) + (past ? ' (history)' : '');
+  document.getElementById('criteria').textContent =
+    `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}`;
+  renderSectors();
+}
+
+try { const t = localStorage.getItem('mbd-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('mbd-theme', root.dataset.theme); } catch (e) {}
+});
+
+// ── Day menu (same files as the watchlist page) ───────────
+const daySel = document.getElementById('day');
+fetch('history/dates.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(H => {
+  const dates = (H.dates || []).filter(d => d !== WL.asof);
+  if (!dates.length) return;
+  daySel.innerHTML = `<option value="">Today · ${esc(fmtDate(WL.asof))}</option>` +
+    dates.map(d => `<option value="${d}">${esc(fmtDate(d))}</option>`).join('');
+  document.getElementById('daypick').hidden = false;
+}).catch(() => {});
+daySel.addEventListener('change', () => {
+  const d = daySel.value;
+  if (!d) { show(WL.rows, WL.asof, false); return; }
+  fetch('history/' + d + '.json').then(x => x.ok ? x.json() : Promise.reject()).then(j => {
+    if (daySel.value === d) show(j.rows, j.asof, true);
+  }).catch(() => alert('Could not load the breakdown for ' + d));
+});
+
+show(WL.rows, WL.asof, false);
+}
+</script>
+</body>
+</html>
