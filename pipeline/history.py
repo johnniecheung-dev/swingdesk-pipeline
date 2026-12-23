@@ -280,6 +280,13 @@ def chart_for(cd, first_qualified):
     return W._chart(p)
 
 
+def sector_trend(t):
+    """Stocks on the watchlist per sector per day, oldest day first (for the Sectors page charts)."""
+    sector = t["sector"].astype("object").where(t["sector"].notna(), "").astype(str).replace("", "Unknown")
+    n = pd.crosstab(t["date"].astype(str), sector).sort_index()
+    return {"dates": list(n.index), "sectors": {s: [int(v) for v in n[s]] for s in n.columns}}
+
+
 def site_files(table_rows, live_rows, live_day, all_series):
     """Returns {relative path: text} for docs/history/* and docs/charts/*."""
     t = table_rows.copy()
@@ -298,6 +305,7 @@ def site_files(table_rows, live_rows, live_day, all_series):
     files["history/dates.json"] = json.dumps(
         {"dates": dates, "live": live_day, "criteria": {"rs": C.RS_THRESHOLD, "atr": C.ATR_PCT_MIN}},
         separators=(",", ":"))
+    files["history/sectors.json"] = json.dumps(sector_trend(t), separators=(",", ":"))
     first = t.groupby("ticker")["date"].min()
     n = 0
     for tk, d0 in first.items():

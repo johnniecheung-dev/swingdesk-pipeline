@@ -143,6 +143,9 @@ for name, text in files.items():
     os.makedirs(os.path.dirname(path), exist_ok=True); open(path, "w").write(text)
 dates = json.loads(files["history/dates.json"])["dates"]
 some = json.loads(files[f"history/{dates[200]}.json"])
+trend = json.loads(files["history/sectors.json"])
+assert trend["dates"] == dates[::-1]
+assert sum(v[trend["dates"].index(dates[200])] for v in trend["sectors"].values()) == len(some["rows"])
 assert set(some["rows"][0]) == set(refd["rows"][0]) - set(), set(some["rows"][0]) ^ set(refd["rows"][0])
 ch = json.loads(next(v for k, v in files.items() if k.startswith("charts/")))
 assert set(ch) == set(rc), set(ch) ^ set(rc)
