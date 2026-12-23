@@ -2,6 +2,9 @@
 
 Context for a new working session. Read this first, then the code it points to.
 
+**Status (23 Dec 2026): the LP work is finished. The owner decided to keep the live LP rule as it is
+and not to tweak it further.** See "Owner's Colab backtest" at the end for the final results.
+
 ## The project in one paragraph
 
 A nightly GitHub Actions run (`.github/workflows/daily.yml`, 10pm New York) downloads
@@ -144,3 +147,89 @@ None passed.
   data in older years: a stock with no volume counts as illiquid.
 - **Conclusion:** traded mechanically under these rules, the signals earned less than holding SPY, usually
   with deeper drawdowns. LP was the weakest entry set.
+
+## Owner's Colab backtest (Dec 2026): robust, but about level with SPY
+
+The owner's own Colab backtest (not in this repo) uses the **same LP rule and settings** as the live
+watchlist, plus their own filters and exits. It was reviewed, corrected and stress-tested here.
+
+**Scripts:**
+- **Script 1:** builds `market_data_full_2015_2026.csv` and earnings data from BigQuery.
+- **Script 2B v2.6.0:** writes one trade log of signals. Entry at the next open.
+- **Script 3:** a $100k, 10-position, cash-limited account over that trade log, equal weight on current
+  equity, 0.05% per side.
+
+**Rules in the trade log (2B):**
+- Signals: RS ≥ 92; close > EMA50/EMA200 and SMA50 > SMA200; one day's dollar volume ≥ $6M;
+  ATR% ≤ 6.5; −5 to +5 ATR from SMA50; no Biotechnology.
+- Market: **breadth ≥ 55%** of stocks above their SMA50 on the signal day.
+- Entries: at most 5 new entries a day and 3 per sector.
+- Exit: **2 closes below (highest EMA10 since entry − 5%)**, sold at that close. On days the close is
+  ≥ +20%, the stop is 3% below. An emergency exit applies once a trade has been +20%.
+- Earnings: no entry within 2 days of a report. Two days before a report: sell half if ≥ +8%,
+  otherwise sell all.
+
+**Account rules (Script 3):** new trades only if SPY > SMA200 or VIX ≤ 22.
+
+**Quirks in the exit (left as they are; the owner may revisit):**
+- The "+3% lock" never applies, because Tier 1 is set to 999%.
+- The 3% stop applies only on days the close is still ≥ +20%.
+- The half kept through earnings is held through later reports too.
+
+**Simulation shortcuts found in Script 3, and their cost (base settings):**
+1. **Same-day cash:** a position sold at the close freed its cash and slot for buys at that same
+   morning's open. This was the biggest shortcut.
+2. **The earnings half:** the half sold before earnings was ignored, and the whole position was sold
+   at the final exit price.
+
+Fixing both lowered the base result from **17.8% to 12.2% a year**. The owner now has a Script 3 with
+`REALISTIC_FILLS = True`, which fixes both. It also adds a return-by-year table and one line per run
+in `/content/sensitivity_results.csv`.
+
+**Not yet corrected:** exits at the triggering close instead of the next open. That would lower the
+result a little more.
+
+**Results, realistic fills, Mar 2015 – Dec 2026.** Sensitivity check: one setting changed at a time.
+SPY over the same period: **13.1% a year on price** (about 14.5–15% with dividends), max drawdown −33.7%.
+
+| Run | CAGR | Max DD | Win rate | Avg positions | Positive years |
+|---|---|---|---|---|---|
+| **Base** (RS 92, stop 5%, breadth 55%) | **12.2%** | −31.6% | 43.9% | 6.95 | 10/12 |
+| RS 90 | 10.5% | −29.5% | 43.1% | 7.11 | 10/12 |
+| RS 94 | 12.9% | −28.6% | 44.1% | 6.63 | 10/12 |
+| Stop 4% | 11.0% | −28.7% | 41.4% | 6.79 | 10/12 |
+| Stop 6% | 12.3% | −32.0% | 45.4% | 7.14 | 10/12 |
+| **Breadth off** | **6.6%** | −38.1% | 40.6% | 8.79 | 7/12 |
+
+Base by year: 2015 5.4, 2016 13.5, 2017 23.5, 2018 9.6, 2019 20.1, 2020 39.4, 2021 −3.0, 2022 −17.7,
+2023 23.0, 2024 0.7, 2025 27.2, 2026 13.3 (%). The worst drawdown ran Feb 2021 – Jan 2023.
+
+**Regime filter test (failed):** read-only mode `regime-history` (run 51295781719) gave the pipeline's
+breadth regime for every day from 2015. On the post-filter trade log, two rules were tested against a
+bar set beforehand: beat "no rule" in both 2015–2020 and 2021–2026. Both failed. They cut the 2021–22
+loss, but lowered CAGR in both periods.
+- No new trades in BEAR.
+- New trades only in BULLISH.
+
+Trades signalled in a BEAR regime averaged +2.25%, the best of the three regimes: the regime lags, and
+it removes good early entries.
+
+**Conclusions and decisions:**
+- **Not curve-fitted.** Every neighbouring setting stays within about 1.7 points of the base.
+- **The breadth filter is the main edge.** Without it, returns roughly halve.
+- **No version beats SPY.** The best is RS 94 at 12.9%, against SPY's 13.1% on price. Drawdowns are
+  similar or slightly milder.
+- **The live LP stays unchanged** (owner's decision). No further entry tweaks: the same 11 years have
+  been used many times.
+- **Holding SPY with the idle cash** was proposed: about 30% of the account is uninvested on average.
+  The owner declined it for now.
+- **If work resumes,** the only untested ideas left are exit-side:
+  - the +3% lock as intended;
+  - exits at the next open.
+
+  Set the pass bar first, and compare against SPY including dividends.
+
+**Tools added for this work (read-only modes on the Actions page):**
+- `regime-history`: daily breadth regime from a start date. The full list is in the log.
+- `yahoo-probe`: the raw Yahoo bars for given tickers.
+
