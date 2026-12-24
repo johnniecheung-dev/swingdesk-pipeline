@@ -293,7 +293,7 @@ def _chart(p):
     }
 
 
-# ── earnings (live Yahoo call, signal tickers only) ──────────────────────
+# ── earnings (live Yahoo call, for signal tickers missing from upcoming_earnings) ──────────────────────
 def _one_earnings(tk, today):
     import yfinance as yf
     t = yf.Ticker(tk)
@@ -341,19 +341,24 @@ def to_js(check_date, rows, charts, dup_tickers):
     return "window.WL=" + json.dumps(data, separators=(",", ":"), allow_nan=False) + ";\n"
 
 
-def run(client, end_date, dup_tickers=()):
+def run(client, end_date, dup_tickers=(), upcoming=None):
+    """upcoming: {ticker: next earnings date} from the upcoming_earnings table, used for every row.
+    Stocks with a signal today that have none there are looked up at Yahoo, as before."""
     end = pd.Timestamp(end_date)
     start = end - pd.Timedelta(days=C.WL_QUERY_DAYS)
     df = client.query(query_sql(f"{start:%Y-%m-%d}", f"{end:%Y-%m-%d}")).to_dataframe()
     check_date, rows, charts = compute(df)
 
     sig_tickers = [r["Ticker"] for r in rows if r["Signal_today"]]
-    failed = []
-    if sig_tickers:
-        earn, failed = fetch_earnings(sig_tickers, pd.Timestamp.now(tz="America/New_York").date())
-        for r in rows:
-            r["Earnings"] = earn.get(r["Ticker"])
+    failed, earn = [], dict(upcoming or {})
+    ask = [t for t in sig_tickers if t not in earn]
+    if ask:
+        found, failed = fetch_earnings(ask, pd.Timestamp.now(tz="America/New_York").date())
+        earn.update(found)
+    for r in rows:
+        r["Earnings"] = earn.get(r["Ticker"])
     summary = {"date": check_date.strftime("%Y-%m-%d"), "qualified": len(rows),
                "tickers": " ".join(sorted(r["Ticker"] for r in rows)),
-               "signals_today": len(sig_tickers), "earnings_missing": failed}
+               "signals_today": len(sig_tickers), "with_earnings_date": sum(1 for r in rows if r["Earnings"]),
+               "earnings_missing": failed}
     return to_js(check_date, rows, charts, dup_tickers), summary, rows

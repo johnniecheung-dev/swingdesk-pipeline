@@ -82,11 +82,15 @@ def renamed(prof_all, cov, earn):
     return x.assign(dates=x["other"].map(n["size"]), last=x["other"].map(n["max"])).reset_index(drop=True)
 
 
+def profile(client):
+    return client.query(f"""SELECT ticker, company_name, sector, industry, COALESCE(delisted, FALSE) AS delisted
+                            FROM `{C.PROFILE_TABLE}`""").to_dataframe().drop_duplicates("ticker")
+
+
 def load(client, today):
     """(every company_profile row, every historical_earnings row, first/last bar and dollars per ticker)"""
     q = lambda sql: client.query(sql).to_dataframe()      # noqa: E731
-    prof = q(f"""SELECT ticker, company_name, sector, industry, COALESCE(delisted, FALSE) AS delisted
-                 FROM `{C.PROFILE_TABLE}`""").drop_duplicates("ticker")
+    prof = profile(client)
     earn = q(f"""SELECT ticker, earnings_date AS ts, DATE(earnings_date) AS ed, eps_estimate, reported_eps, surprise_pct
                  FROM `{EARNINGS_TABLE}` WHERE earnings_date >= TIMESTAMP('1990-01-01')""")
     earn["ed"] = pd.to_datetime(earn["ed"])

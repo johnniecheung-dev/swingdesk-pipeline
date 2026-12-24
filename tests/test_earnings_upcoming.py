@@ -76,4 +76,43 @@ assert U.main([], batch, one, page) == 0 and not store                          
 assert U.main(["write"], batch, one, page) == 0 and len(store[U.TABLE]) == 201
 limit = 100
 assert U.main(["write"], batch, one, page) == 1 and len(store[U.TABLE]) == 201       # too few dates: table untouched
+
+# ── nightly refresh: never raises, never spoils the table ──
+c = Client()
+assert "Not updated" in U.refresh(c, batch, one)[0][0] and U.refresh(c, batch, one)[1] and len(store[U.TABLE]) == 201
+assert "did not answer" in U.refresh(c, lambda p: [], one)[1] and len(store[U.TABLE]) == 201
+limit = 199                                                                          # T199 gets no answer: its stored date stays
+lines, problem = U.refresh(c, batch, one)
+assert problem is None and "200 of 250" in lines[0] and "1 earlier" in lines[0] and len(store[U.TABLE]) == 201, lines
+got = U.stored_dates(c, today)
+assert len(got) == 201 and got["T0"] == str(day(30)) and len(U.stored_dates(c, day(35))) == 1
+
+
+class Broken(Client):
+    def get_table(self, t): raise RuntimeError("no access")
+
+
+assert U.stored_dates(Broken(), today) == {} and "no access" in U.refresh(Broken(), batch, one)[1]
+del store[U.TABLE]
+assert U.stored_dates(c, today) == {}
+
+# ── watchlist: every row gets a date; Yahoo is asked only for signal stocks without one ──
+from pipeline import watchlist as W
+asked = []
+
+
+def fake(upcoming):
+    W.query_sql = lambda *a: "prices"
+    W.compute = lambda df: (pd.Timestamp(today), [{"Ticker": "AAA", "Signal_today": "LP"}, {"Ticker": "BBB", "Signal_today": ""},
+                                                  {"Ticker": "CCC", "Signal_today": "BF"}, {"Ticker": "DDD", "Signal_today": ""}], {})
+    W.fetch_earnings = lambda t, d: (asked.append(t) or {x: None if x == "CCC" else "2027-03-03" for x in t}, [x for x in t if x == "CCC"])
+    _, s, rows = W.run(type("X", (), {"query": lambda self, q: self, "to_dataframe": lambda self: None})(), today, (), upcoming)
+    return {r["Ticker"]: r["Earnings"] for r in rows}, s
+
+
+e, s = fake({"AAA": "2027-01-28", "BBB": "2027-02-02"})
+assert e == {"AAA": "2027-01-28", "BBB": "2027-02-02", "CCC": None, "DDD": None} and asked == [["CCC"]]
+assert s["with_earnings_date"] == 2 and s["earnings_missing"] == ["CCC"]
+e, s = fake({})                                                                      # no table: works as it did before
+assert e["AAA"] == "2027-03-03" and e["BBB"] is None and asked[-1] == ["AAA", "CCC"]
 print("UPCOMING EARNINGS CHECKS PASSED")

@@ -2,6 +2,7 @@
 
   python -m pipeline.earnings_upcoming          trial: fetch, check and report; nothing is written
   python -m pipeline.earnings_upcoming write    also replaces upcoming_earnings with the result
+The nightly run calls refresh(), and the watchlist reads the table through stored_dates().
 
 Kept apart from historical_earnings because these dates move and are often Yahoo's estimate.
 One row per stock: ticker, earnings_date (New York day), latest_date (end of Yahoo's range, normally the same day),
@@ -28,6 +29,7 @@ from .report import Report
 TABLE = f"{C.PROJECT}.{C.DATASET}.upcoming_earnings"
 NY = "America/New_York"
 BATCH, SAMPLE = 100, 40
+MAX_SINGLE = 300                             # more than this without a date = Yahoo trouble: no one-by-one lookups
 MIN_SHARE, MIN_VS_STORED = 0.70, 0.80        # of listed stocks / of the dates already stored
 COLUMNS = ["ticker", "earnings_date", "latest_date", "is_estimate", "session", "checked_at"]
 
@@ -76,14 +78,20 @@ def from_quote(q, today):
 def collect(tickers, today, batch=quote_batch, one=calendar_one):
     """(rows, how many came from the per-stock lookup)"""
     parts = [tickers[k:k + BATCH] for k in range(0, len(tickers), BATCH)]
-    rows, want = {}, set(tickers)
+    rows, want, silent = {}, set(tickers), 0
     for p in parts:
-        for q in batch(p):
+        answer = batch(p)
+        silent = 0 if answer else silent + 1
+        if silent == 2:                      # each batch was already tried four times
+            raise RuntimeError("Yahoo's quote service did not answer")
+        for q in answer:
             r = from_quote(q, today)
             if r and r["ticker"] in want:
                 rows[r["ticker"]] = r
         time.sleep(0 if batch is not quote_batch else 0.7)
     rest = [t for t in tickers if t not in rows]
+    if len(rest) > MAX_SINGLE:
+        rest = []
     with ThreadPoolExecutor(max_workers=3) as ex:
         found = list(ex.map(one, rest))
     extra = 0
@@ -111,27 +119,76 @@ def refusal(found, listed, stored):
     return None
 
 
-def main(argv, batch=quote_batch, one=calendar_one, page=B.fetch_one):
+def read(client):
+    """The stored table, or None if it doesn't exist."""
     from google.api_core.exceptions import NotFound
+    try:
+        client.get_table(TABLE)
+    except NotFound:
+        return None
+    return client.query(f"SELECT {', '.join(COLUMNS)} FROM `{TABLE}`").to_dataframe()
+
+
+def save(client, table):
+    from google.cloud import bigquery
+    table = table[COLUMNS].copy()
+    table["is_estimate"] = table["is_estimate"].astype("boolean")
+    f = bigquery.SchemaField
+    client.load_table_from_dataframe(table, TABLE, job_config=bigquery.LoadJobConfig(
+        write_disposition="WRITE_TRUNCATE", schema=[
+            f("ticker", "STRING", "REQUIRED"), f("earnings_date", "DATE", "REQUIRED"), f("latest_date", "DATE"),
+            f("is_estimate", "BOOL"), f("session", "STRING"), f("checked_at", "TIMESTAMP")])).result()
+
+
+def gather(client, prof_all, batch, one):
+    """Everything short of writing: (new rows, rows to store, kept, from one-by-one, tickers, today, reason not to write)"""
+    now = pd.Timestamp.now(tz="UTC").floor("s")
+    today = now.tz_convert(NY).date()
+    tickers = sorted(t for t in E.listed(prof_all)["ticker"] if t not in B.NO_REPORTS)
+    old = read(client)
+    new, extra = collect(tickers, today, batch, one)
+    new["checked_at"] = now
+    ahead = 0 if old is None else int((pd.to_datetime(old["earnings_date"]) >= pd.Timestamp(today)).sum())
+    table, kept = merge_old(new, old, today)
+    return new, table, kept, extra, tickers, today, refusal(len(new), len(tickers), ahead)
+
+
+def refresh(client, batch=quote_batch, one=calendar_one):
+    """Nightly update. Returns (report lines, problem or None). Never raises: earnings must not stop the website."""
+    try:
+        new, table, kept, _, tickers, _, why = gather(client, E.profile(client), batch, one)
+        if why:
+            return [f"Not updated: {why}."], f"Upcoming earnings not updated: {why}"
+        save(client, table)
+        sure = int((new["is_estimate"] == False).sum())                    # noqa: E712
+        return [f"{len(new):,} of {len(tickers):,} listed stocks have an upcoming date ({sure:,} confirmed); "
+                f"{kept:,} earlier dates kept."], None
+    except Exception as ex:
+        msg = f"{type(ex).__name__}: {str(ex)[:200]}"
+        return [f"Not updated: {msg}."], f"Upcoming earnings not updated: {msg}"
+
+
+def stored_dates(client, today):
+    """{ticker: 'YYYY-MM-DD'} for the dates still ahead; empty if the table can't be read."""
+    try:
+        t = read(client)
+    except Exception as ex:
+        print(f"upcoming_earnings could not be read: {type(ex).__name__}: {str(ex)[:200]}")
+        t = None
+    if t is None or t.empty:
+        return {}
+    d = pd.to_datetime(t["earnings_date"])
+    ok = d >= pd.Timestamp(today)
+    return dict(zip(t["ticker"][ok], d[ok].dt.strftime("%Y-%m-%d")))
+
+
+def main(argv, batch=quote_batch, one=calendar_one, page=B.fetch_one):
     from google.cloud import bigquery
     client = bigquery.Client(project=C.PROJECT)
     rep = Report()
     write = bool(argv) and argv[0] == "write"
-    now = pd.Timestamp.now(tz="UTC").floor("s")
-    today = now.tz_convert(NY).date()
-    prof_all, earn, bars = E.load(client, today)
-    prof = E.listed(prof_all)
-    tickers = sorted(t for t in prof["ticker"] if t not in B.NO_REPORTS)
-    try:
-        client.get_table(TABLE)
-        old = client.query(f"SELECT {', '.join(COLUMNS)} FROM `{TABLE}`").to_dataframe()
-    except NotFound:
-        old = None
-    new, extra = collect(tickers, today, batch, one)
-    new["checked_at"] = now
-    ahead = 0 if old is None else int((pd.to_datetime(old["earnings_date"]) >= pd.Timestamp(today)).sum())
-    why = refusal(len(new), len(tickers), ahead)
-    table, kept = merge_old(new, old, today)
+    prof_all, _, bars = E.load(client, pd.Timestamp.now(tz=NY).date())
+    new, table, kept, extra, tickers, today, why = gather(client, prof_all, batch, one)
 
     pick = sorted(set(B.CONTROL) | set(random.Random(7).sample(tickers, min(SAMPLE, len(tickers)))))
     got, _ = B.fetch(pick, page, 0 if page is not B.fetch_one else 20)
@@ -165,13 +222,7 @@ def main(argv, batch=quote_batch, one=calendar_one, page=B.fetch_one):
     if why:
         rep.error(f"Not written: {why}.") if write else rep.warning(f"Would not be written: {why}.")
     elif write:
-        table = table[COLUMNS].copy()
-        table["is_estimate"] = table["is_estimate"].astype("boolean")
-        f = bigquery.SchemaField
-        client.load_table_from_dataframe(table, TABLE, job_config=bigquery.LoadJobConfig(
-            write_disposition="WRITE_TRUNCATE", schema=[
-                f("ticker", "STRING", "REQUIRED"), f("earnings_date", "DATE", "REQUIRED"), f("latest_date", "DATE"),
-                f("is_estimate", "BOOL"), f("session", "STRING"), f("checked_at", "TIMESTAMP")])).result()
+        save(client, table)
         n = client.query(f"SELECT COUNT(*) AS n, COUNT(DISTINCT ticker) AS t, MIN(earnings_date) AS a, MAX(earnings_date) AS b "
                          f"FROM `{TABLE}`").to_dataframe().iloc[0]
         ok = int(n["n"]) == int(n["t"]) == len(table)

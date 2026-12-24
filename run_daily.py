@@ -19,7 +19,7 @@ import pandas as pd
 from google.cloud import bigquery
 
 from pipeline import config as C
-from pipeline import breadth, download, history, splits, upload, watchlist
+from pipeline import breadth, download, earnings_upcoming, history, splits, upload, watchlist
 from pipeline.report import Report
 
 
@@ -162,8 +162,17 @@ def main():
             rep.warning(f"Breadth dropped a partly loaded day: {b_sum['dropped_partial_day']}")
         rep.section("Breadth", lines)
 
+        # ── 3b. Upcoming earnings dates (a problem here never stops the run) ──
+        if not (args.no_write_bq or args.site_only):
+            lines, problem = earnings_upcoming.refresh(client)
+            rep.section("Upcoming earnings", lines)
+            if problem:
+                rep.warning(problem)
+        upcoming = earnings_upcoming.stored_dates(client, today_ny)
+
         # ── 4. Watchlist ─────────────────────────────────────────────────
-        w_js, w_sum, w_rows = watchlist.run(client, end_date, set(dups["ticker"]) if not dups.empty else set())
+        w_js, w_sum, w_rows = watchlist.run(client, end_date, set(dups["ticker"]) if not dups.empty else set(),
+                                            upcoming)
         rep.section("Watchlist", [f"{k}: {v}" for k, v in w_sum.items()])
         if w_sum["earnings_missing"]:
             rep.warning("No upcoming earnings date found for: " + ", ".join(w_sum["earnings_missing"]))

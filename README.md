@@ -24,6 +24,7 @@ Each run's **Summary** page on GitHub shows the full report:
 - duplicate rows
 - the breadth regime
 - watchlist counts and missing earnings dates
+- how many stocks have an upcoming earnings date (table `market_data.upcoming_earnings`, refreshed each full run)
 
 Possible splits are also appended to the BigQuery table `market_data.split_flags`.
 
