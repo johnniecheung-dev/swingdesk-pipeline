@@ -174,7 +174,7 @@ def stats(g, plan, months=None):
     return out
 
 
-def split_table(tr, col, plan="B", designs=("DEP", "LOOSE", "EP")):
+def split_table(tr, col, plan="B", designs=tuple(DESIGNS)):
     return pd.DataFrame([{"design": d, col: k, **stats(g, plan)}
                          for d in designs for k, g in tr[tr["design"] == d].groupby(col, observed=True)])
 
@@ -251,15 +251,21 @@ def main(argv):
             [{"design": d, **stats(tr[tr["design"] == d], plan, months)} for d in DESIGNS]))
     for col in ("on watchlist", "RS on signal day", "catalyst", "days after gap"):
         rep.table(f"Exit B by {col}", split_table(tr, col), max_rows=40)
-    rep.table("DEP by signal month, exit B", split_table(tr, "month", designs=("DEP",)), max_rows=60)
-    t = tr[tr["design"] == "DEP"].sort_values("date")
-    rep.table("Every DEP trade", pd.DataFrame({
+    for name in ("DEP", "DEP-V"):
+        rep.table(f"{name} by signal month, exit B", split_table(tr, "month", designs=(name,)), max_rows=130)
+        rep.table(f"Every {name} trade", trade_list(tr[tr["design"] == name]), max_rows=400)
+    rep.write()
+    return 0
+
+
+def trade_list(t):
+    t = t.sort_values(["date", "ticker"])
+    return pd.DataFrame({
         "ticker": t["ticker"], "gap day": t["gap_date"], "gap": t["gap_pct"].map(lambda x: _f(x, 0, "%")),
         "signal": t["date"], "bars": t["bars"], "entry": t["entry"].map(_f), "stop": t["stop"].map(_f),
         "RS": t["rs"].map(lambda x: _f(x, 0)), "list": t["on watchlist"], "catalyst": t["catalyst"],
-        "A R": t["A_R"].map(_f), "B R": t["B_R"].map(_f)}), max_rows=400)
-    rep.write()
-    return 0
+        "A R": t["A_R"].map(_f), "B R": t["B_R"].map(_f),
+        "B %": t["B_pct"].map(lambda x: _f(x, 1, "%"))})
 
 
 if __name__ == "__main__":
