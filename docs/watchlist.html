@@ -106,7 +106,8 @@ td.muted, .muted { color: var(--text-secondary); }
 .seg { display: inline-flex; }
 .seg button { border-radius: 0; }
 .seg button:first-child { border-radius: 7px 0 0 7px; }
-.seg button:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
+.seg button + button { border-left: 0; }
+.seg button:last-child { border-radius: 0 7px 7px 0; }
 .seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--s1) 14%, var(--surface)); font-weight: 600; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 6px; margin: 12px 0 8px; }
 .stat { border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; }
@@ -166,7 +167,7 @@ td.muted, .muted { color: var(--text-secondary); }
         <div><h2 id="sh"></h2><div class="desc" id="sdesc"></div></div>
         <div class="nav-btns">
           <div class="seg" id="range" role="group" aria-label="Chart range">
-            <button type="button" data-n="63">3M</button><button type="button" data-n="0" aria-pressed="true">6M</button>
+            <button type="button" data-n="63">3M</button><button type="button" data-n="0" aria-pressed="true">6M</button><button type="button" data-n="252">1Y</button>
           </div>
           <button type="button" id="prev" title="Previous (↑ or k)">↑ Prev</button>
           <button type="button" id="next" title="Next (↓ or j)">Next ↓</button>
@@ -223,7 +224,7 @@ function renderHead() {
     `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}`;
   const note = document.getElementById('histnote');
   note.hidden = !HIST;
-  note.textContent = HIST ? `Showing the list as it stood on ${fmtDate(asof)}. Charts show 6 months before and up to 2 months after; the dashed line marks ${fmtDate(asof)}, so what happened next is to its right. Earnings = next date after that day.` : '';
+  note.textContent = HIST ? `Showing the list as it stood on ${fmtDate(asof)}. Charts show 6 months before (or 3M / 1Y) and up to 2 months after; the dashed line marks ${fmtDate(asof)}, so what happened next is to its right. Earnings = next date after that day.` : '';
 }
 renderHead();
 
@@ -358,21 +359,24 @@ const LEGEND = [
 function renderStock() {
   const r = BY[SEL];
   if (!r) return;
-  const C = HIST ? CH[SEL] : WL.charts[SEL];
+  // past days and the 1Y view use the longer per-stock file; today's 3M / 6M are already on the page
+  let C = HIST || RANGE === 252 ? CH[SEL] : WL.charts[SEL];
+  if (!HIST && RANGE === 252 && C !== undefined && C?.d.at(-1) !== WL.asof) C = WL.charts[SEL];   // no file, or older than today
   if (!C) {
-    if (!HIST) return;
+    if (!HIST && RANGE !== 252) return;
     const want = SEL, host = document.getElementById('panels');
     document.getElementById('sh').textContent = SEL;
     document.getElementById('stats').innerHTML = '';
     host.innerHTML = '<div class="muted" style="padding:40px 0;text-align:center">Loading chart…</div>';
     fetch('charts/' + encodeURIComponent(SEL) + '.json').then(x => x.ok ? x.json() : Promise.reject())
       .then(j => { CH[want] = j; if (SEL === want) renderStock(); })
-      .catch(() => { if (SEL === want) host.innerHTML = '<div class="muted" style="padding:40px 0;text-align:center">Chart not available for this stock.</div>'; });
+      .catch(() => { if (!HIST) { CH[want] = null; if (SEL === want) renderStock(); return; }
+        if (SEL === want) host.innerHTML = '<div class="muted" style="padding:40px 0;text-align:center">Chart not available for this stock.</div>'; });
     return;
   }
   let N = C.d.length;
   let L = N - 1, S = RANGE ? Math.max(0, N - RANGE) : 0;
-  if (HIST) {   // stats as of the picked day; chart from 6 months (or 3M) before it to 2 months after
+  if (HIST) {   // stats as of the picked day; chart from 3, 6 or 12 months before it to 2 months after
     L = 0; while (L + 1 < N && C.d[L + 1] <= HIST.asof) L++;
     S = Math.max(0, L - (RANGE || 126));
     N = Math.min(N, L + 1 + AFTER_BARS);
@@ -551,7 +555,10 @@ function renderStock() {
       g += `<path d="${linePath(C.d50, S, N, X, Y)}" fill="none" stroke="var(--s2)" stroke-width="1.5"/>`;
       ends = [[C.d50[LE], '--s2', v => sgn(v)], [C.d200[LE], '--s7', v => sgn(v)]];
     }
+    let lastLbl = -99;
     if (isLast) for (const i of mticks) {
+      if (X(i) - lastLbl < (C.d[i].slice(5, 7) === '01' ? 44 : 34)) continue;   // no overlapping month names
+      lastLbl = X(i);
       const d = new Date(C.d[i] + 'T00:00:00');
       g += `<text x="${X(i) - stp / 2}" y="${H - 5}" text-anchor="middle">${d.toLocaleDateString('en-US', { month: 'short' })}${d.getMonth() === 0 ? ' ' + d.getFullYear() : ''}</text>`;
     }

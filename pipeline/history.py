@@ -27,7 +27,7 @@ from . import config as C
 from . import watchlist as W
 
 WARMUP_DAYS = 460          # calendar days before the first history day (SMA200, signals)
-CHART_LEAD_BARS = 130      # bars kept before a stock's first qualifying day (≈ 6 months)
+CHART_LEAD_BARS = 256      # bars kept before a stock's first qualifying day (≈ 1 year, for the 1Y chart)
 NEW_HIGH_BARS = 126        # RS-line / price "new high" look-back on the history charts
 
 TABLE = f"{C.PROJECT}.{C.DATASET}.watchlist_daily"
