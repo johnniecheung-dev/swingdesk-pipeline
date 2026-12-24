@@ -58,4 +58,7 @@ tv, _ = D.compute(pd.concat([df[df["ticker"] == "SPY"], vol]), dates[100], dates
 x = tv[tv["design"] == "DEP-V"]
 assert len(x) == 1 and x.iloc[0]["date"] == dates[G + 12].date()
 assert np.isclose(x.iloc[0]["entry"], 25.3) and np.isclose(x.iloc[0]["stop"], 24 * 0.99)
+ch = D.chart_export(pd.concat([df[df["ticker"] == "SPY"], vol]), x.assign(catalyst="earnings"))[0]
+assert ch["gi"] == 60 and ch["d"][ch["gi"]] == f"{dates[G]:%Y-%m-%d}" and ch["ei"] == ch["si"] + 1
+assert ch["o"][ch["ei"]] == ch["entry"] and ch["xi"] == ch["ei"] + 59 and ch["c"][ch["xi"]] == ch["xp"]
 print("DEP STUDY CHECKS PASSED")

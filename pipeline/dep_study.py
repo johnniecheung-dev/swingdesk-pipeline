@@ -2,6 +2,7 @@
 
   python -m pipeline.dep_study [YEARS] [END]     YEARS of signals (default 1); END = last signal day
                                                  (blank = today). Nothing is written anywhere.
+  python -m pipeline.dep_study YEARS END charts  also prints the DEP-V chart data (gzip + base64) to the log
 
 All numbers below were fixed BEFORE the study was run (2026-12-24). Do not tune them on the same data.
 
@@ -255,7 +256,57 @@ def main(argv):
         rep.table(f"{name} by signal month, exit B", split_table(tr, "month", designs=(name,)), max_rows=130)
         rep.table(f"Every {name} trade", trade_list(tr[tr["design"] == name]), max_rows=400)
     rep.write()
+    if len(argv) > 2 and argv[2] == "charts":
+        print_charts(chart_export(df, tr[tr["design"] == "DEP-V"]))
     return 0
+
+
+CHART_BEFORE, CHART_AFTER = 60, 60      # trading days before the gap day / after the signal day
+CHART_COLS = dict(o="open", h="high", l="low", c="close", e10="EMA10", e20="EMA20", s50="SMA50",
+                  s200="SMA200", rsi="RSI")
+
+
+def chart_export(df, t):
+    """One chart per trade: bars around it, and the gap / signal / entry / exit positions in those bars."""
+    df = df[df["ticker"].isin(set(t["ticker"]) | {C.RS_LINE_BENCHMARK})].copy()
+    df["date"] = pd.to_datetime(df["date"])
+    for col in ["close", "high", "low", "open", "rs_rating", "rs_rating_3m", "volume", "rs_change_20d_pct"]:
+        if col in df:
+            df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
+    bench = (df[df["ticker"] == C.RS_LINE_BENCHMARK].drop_duplicates("date").set_index("date")["close"].sort_index())
+    num = lambda v, n=6: float(f"{v:.{n}g}") if pd.notna(v) and np.isfinite(v) else None   # noqa: E731
+    out = []
+    for ticker, trades in t.groupby("ticker"):
+        cd = H.series(df[df["ticker"] == ticker].sort_values("date"), bench)
+        pos = {d.date(): k for k, d in enumerate(cd["date"])}
+        for _, x in trades.iterrows():
+            g, i = pos[x["gap_date"]], pos[x["date"]]
+            a, z = max(0, g - CHART_BEFORE), min(len(cd), i + CHART_AFTER + 1)
+            w = cd.iloc[a:z]
+            closed = pd.notna(x["B_days"])
+            info = {k: (w[k].dropna().iloc[-1] if k in w and w[k].notna().any() else None)
+                    for k in ("company_name", "sector", "industry")}
+            out.append({
+                "t": ticker, "name": info["company_name"], "sector": info["sector"], "industry": info["industry"],
+                "gap": num(x["gap_pct"], 4), "rs": num(x["rs"], 3), "list": bool(x["on_list"]),
+                "cat": x["catalyst"], "entry": num(x["entry"]), "stop": num(x["stop"]),
+                "gi": g - a, "si": i - a, "ei": i + 1 - a,
+                "xi": i + int(x["B_days"]) - a if closed else None,        # exit bar, EMA10 trail
+                "xp": num(x["entry"] * (1 + x["B_pct"] / 100)) if closed else None,
+                "pct": num(x["B_pct"], 4), "r": num(x["B_R"], 4),
+                "d": [f"{d:%Y-%m-%d}" for d in w["date"]],
+                "v": [int(v) if pd.notna(v) else None for v in w["volume"]],
+                **{k: [num(v) for v in w[c]] for k, c in CHART_COLS.items()}})
+    return sorted(out, key=lambda x: (x["d"][x["si"]], x["t"]))
+
+
+def print_charts(charts, width=4000):
+    import base64
+    import gzip
+    import json
+    b = base64.b64encode(gzip.compress(json.dumps(charts, separators=(",", ":"), allow_nan=False).encode())).decode()
+    for k in range(0, len(b), width):
+        print("DEPX " + b[k:k + width])
 
 
 def trade_list(t):
