@@ -3,7 +3,7 @@
   python -m pipeline.earnings_coverage
 
 Nothing is written. Every ticker in company_profile that isn't marked delisted (indexes left out) is put
-in one group. Companies report about every 91 days, so 130 days without a report counts as a hole
+in one group. Companies report about every 91 days, so 150 days without a report counts as a hole
 (230 for a stock that normally reports twice a year). Checked from START, or the stock's first price bar.
 The log also holds one line of data per stock (gzip + base64, lines starting ECOV).
 """
@@ -20,7 +20,7 @@ from .report import Report
 
 START = pd.Timestamp("2020-07-01")
 RECENT_DAYS = 730
-QUARTER, HOLE = 91, 130
+QUARTER, HOLE = 91, 150
 GROUPS = ["no dates at all", "nothing recent", "holes in last 2 years", "older holes only", "complete",
           "new listing", "no prices"]
 
@@ -36,7 +36,7 @@ def classify(prof, bars, earn, today):
     """One row per listed ticker. prof: ticker, company_name, sector, industry; bars: ticker, first_bar,
     last_bar, dollars; earn: ticker, ed."""
     today = pd.Timestamp(today)
-    dates = {t: sorted(set(pd.to_datetime(x))) for t, x in earn.dropna().groupby("ticker")["ed"]}
+    dates = {t: sorted(set(pd.to_datetime(x))) for t, x in earn.dropna(subset=["ticker", "ed"]).groupby("ticker")["ed"]}
     m = prof.merge(bars, on="ticker", how="left")
     rows = []
     for r in m.itertuples():
@@ -74,12 +74,32 @@ def classify(prof, bars, earn, today):
 
 def renamed(prof_all, cov, earn):
     """Listed stocks short of dates whose company also appears under another ticker that has dates."""
-    n = earn.dropna().groupby("ticker")["ed"].agg(["size", "max"])
+    n = earn.dropna(subset=["ticker", "ed"]).groupby("ticker")["ed"].agg(["size", "max"])
     a = cov[~cov["group"].isin(["complete", "no prices"])][["ticker", "company"]]
     b = prof_all[["ticker", "company_name"]].rename(columns={"ticker": "other", "company_name": "company"})
     x = a[a["company"].notna()].merge(b, on="company")
     x = x[(x["ticker"] != x["other"]) & x["other"].isin(n.index)]
     return x.assign(dates=x["other"].map(n["size"]), last=x["other"].map(n["max"])).reset_index(drop=True)
+
+
+def load(client, today):
+    """(every company_profile row, every historical_earnings row, first/last bar and dollars per ticker)"""
+    q = lambda sql: client.query(sql).to_dataframe()      # noqa: E731
+    prof = q(f"""SELECT ticker, company_name, sector, industry, COALESCE(delisted, FALSE) AS delisted
+                 FROM `{C.PROFILE_TABLE}`""").drop_duplicates("ticker")
+    earn = q(f"""SELECT ticker, earnings_date AS ts, DATE(earnings_date) AS ed, eps_estimate, reported_eps, surprise_pct
+                 FROM `{EARNINGS_TABLE}` WHERE earnings_date >= TIMESTAMP('1990-01-01')""")
+    earn["ed"] = pd.to_datetime(earn["ed"])
+    bars = q(f"""SELECT ticker, MIN(date) AS first_bar, MAX(date) AS last_bar,
+                        AVG(IF(date >= DATE '{today - pd.Timedelta(days=45):%Y-%m-%d}', close * volume, NULL)) AS dollars
+                 FROM `{C.PRICE_TABLE}` WHERE date >= DATE '2000-01-01' GROUP BY ticker""")
+    bars["dollars"] = pd.to_numeric(bars["dollars"], errors="coerce").astype(float)
+    return prof, earn, bars
+
+
+def listed(prof):
+    return prof[~prof["delisted"].astype(bool) & (prof["sector"].fillna("") != "Index")
+                & ~prof["ticker"].str.startswith("^")].drop(columns="delisted")
 
 
 def main(argv):
@@ -92,23 +112,14 @@ def main(argv):
                  FROM `{C.PROJECT}.{C.DATASET}.INFORMATION_SCHEMA.COLUMNS`
                  WHERE table_name IN ('historical_earnings', 'company_profile')
                  ORDER BY table_name, ordinal_position""")
-    prof_all = q(f"""SELECT ticker, company_name, sector, industry, COALESCE(delisted, FALSE) AS delisted
-                     FROM `{C.PROFILE_TABLE}`""").drop_duplicates("ticker")
-    earn = q(f"SELECT ticker, DATE(earnings_date) AS ed FROM `{EARNINGS_TABLE}` "
-             "WHERE earnings_date >= TIMESTAMP('1990-01-01')")
-    earn["ed"] = pd.to_datetime(earn["ed"])
-    bars = q(f"""SELECT ticker, MIN(date) AS first_bar, MAX(date) AS last_bar,
-                        AVG(IF(date >= DATE '{today - pd.Timedelta(days=45):%Y-%m-%d}', close * volume, NULL)) AS dollars
-                 FROM `{C.PRICE_TABLE}` WHERE date >= DATE '2000-01-01' GROUP BY ticker""")
-    bars["dollars"] = pd.to_numeric(bars["dollars"], errors="coerce").astype(float)
-    prof = prof_all[~prof_all["delisted"].astype(bool) & (prof_all["sector"].fillna("") != "Index")
-                    & ~prof_all["ticker"].str.startswith("^")].drop(columns="delisted")
+    prof_all, earn, bars = load(client, today)
+    prof = listed(prof_all)
     cov = classify(prof, bars, earn, today)
 
     rep.section("Earnings-date coverage", [
         f"{len(cov):,} listed stocks; {len(earn):,} rows for {earn['ticker'].nunique():,} tickers in "
         f"historical_earnings, {earn['ed'].min():%Y-%m-%d} to {earn['ed'].max():%Y-%m-%d}.",
-        f"{len(earn) - len(earn.drop_duplicates()):,} exact duplicate rows.",
+        f"{len(earn) - len(earn.drop_duplicates(["ticker", "ed"])):,} rows repeat a stock and day.",
         f"{int(cov['next_report'].notna().sum()):,} listed stocks have an upcoming date."])
     rep.table("Columns", cols, max_rows=80)
     rep.table("Groups", pd.DataFrame([{
@@ -116,7 +127,7 @@ def main(argv):
         "reports probably missing": int(x["probably_missing"].sum()),
         "with an upcoming date": int(x["next_report"].notna().sum())}
         for g in GROUPS for x in [cov[cov["group"] == g]]]))
-    e = earn.dropna().drop_duplicates()
+    e = earn[["ticker", "ed"]].dropna().drop_duplicates()
     e = e[e["ticker"].isin(cov["ticker"]) & (e["ed"] >= START - pd.Timedelta(days=730))]
     rep.table("Listed stocks with a report, by quarter", e.groupby(e["ed"].dt.to_period("Q").astype(str))["ticker"]
               .nunique().rename_axis("quarter").reset_index(name="stocks"))
