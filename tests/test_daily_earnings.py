@@ -11,9 +11,9 @@ rows = [{"Ticker": "AAA"}]
 empty = types.SimpleNamespace(to_dataframe=lambda: pd.DataFrame(columns=["ticker", "extra_rows"]))
 R.bigquery = types.SimpleNamespace(Client=lambda **k: types.SimpleNamespace(query=lambda sql: empty))
 prices = pd.DataFrame({"ticker": ["AAA"], "date": [day], "close": [1.0]})
-R.download = types.SimpleNamespace(BLANK_REASON="blank", run=lambda *a, **k: types.SimpleNamespace(
-    status="ok", prices=prices, failed={}, start_date=pd.Timestamp(day), latest_date=pd.Timestamp(day), last_stored=None, attempted=1,
-    expected=1, stale={}, success_rate=1.0, blank_dropped={}, backfilled={}, starts={}, splits=[]))
+real = R.download                                      # keep the real result class, so changes to it show up here
+R.download = types.SimpleNamespace(BLANK_REASON=real.BLANK_REASON, run=lambda *a, **k: real.DownloadResult(
+    status="ok", prices=prices, start_date=pd.Timestamp(day), latest_date=pd.Timestamp(day), attempted=1, expected=1))
 R.splits = types.SimpleNamespace(stored_closes=lambda *a: None, detect=lambda *a: pd.DataFrame())
 R.upload = types.SimpleNamespace(run=lambda *a: {"rows": 1})
 R.breadth = types.SimpleNamespace(run=lambda *a: ("{}", {"date": day, "dropped_partial_day": None}))
