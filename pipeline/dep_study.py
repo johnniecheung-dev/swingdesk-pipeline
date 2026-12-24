@@ -136,8 +136,9 @@ def ticker_rows(cd, ticker, first_day, last_day, spy):
                     done.add("DEP-V")
                     add("DEP-V", g, i, o[i + 1], lo5[i - 1])
             if "DEP2" not in done and i + 1 < n and prev_base and c[i] > hc5[i - 1] and v[i] > v5[i - 1]:
-                if add("DEP2", g, i, o[i + 1], lo5[i - 1]):
-                    done.add("DEP2")
+                if o[i + 1] > lo5[i - 1]:       # opened above the stop: this is the gap's one signal,
+                    done.add("DEP2")            # even if it falls before first_day (then not counted)
+                    add("DEP2", g, i, o[i + 1], lo5[i - 1])
             prev_base = base
         if in_range[g]:
             gaps.append({"ticker": ticker, "date": dates.iat[g].date(), **seen, "trig": "DEP" in done,

@@ -67,6 +67,13 @@ y = ts[ts["design"] == "DEP2"]
 assert len(y) == 1 and y.iloc[0]["date"] == dates[G + 12].date() and "DEP-V" not in set(ts["design"])
 assert "GOOD" not in got.get("DEP2", set())                                # its volume only equals the average
 assert D.chart_export(pd.concat([df[df["ticker"] == "SPY"], vol]), tv[tv["design"] == "DEP2"].assign(catalyst=""), x)[0]["od"] == f"{dates[G + 12]:%Y-%m-%d}"
+# a first signal before first_day uses up the gap: no later signal may stand in for it
+again = soft.copy()
+again.loc[G + 12:, "close"] = [24.6 + 0.1 * k for k in range(N - G - 12)]
+again.loc[G + 16, "volume"] = 4e6
+for first, want in ((dates[100], [dates[G + 12].date()]), (dates[G + 14], [])):
+    ta, _ = D.compute(pd.concat([df[df["ticker"] == "SPY"], again]), first, dates[-1])
+    assert list(ta[ta["design"] == "DEP2"]["date"] if len(ta) else []) == want, (first, ta)
 ch = D.chart_export(pd.concat([df[df["ticker"] == "SPY"], vol]), x.assign(catalyst="earnings"))[0]
 assert ch["gi"] == 60 and ch["d"][ch["gi"]] == f"{dates[G]:%Y-%m-%d}" and ch["ei"] == ch["si"] + 1
 assert ch["o"][ch["ei"]] == ch["entry"] and ch["xi"] == ch["ei"] + 59 and ch["c"][ch["xi"]] == ch["xp"]
