@@ -174,7 +174,7 @@ function renderTrend() {
     for (let i = ends.length - 1, lim = m.t + ih; i >= 0; i--, lim = ends[i + 1].ly - 14) ends[i].ly = Math.min(ends[i].ly, lim);
     for (const e of ends) {
       const x = m.l + iw, [c, dash] = styleOf(e.o.s);
-      g += `<path d="M${x + 3},${e.y}L${x + 14},${e.ly}H${x + 26}" fill="none" stroke="var(${c})" stroke-width="1.5" ${dash ? 'stroke-dasharray="4 2"' : ''}/><text class="end" x="${x + 31}" y="${e.ly + 4}">${esc(e.o.s)} ${e.o.v[n - 1]}</text>`;
+      g += `<path d="M${x},${e.y}L${x + 14},${e.ly}H${x + 26}" fill="none" stroke="var(${c})" stroke-width=".5" ${dash ? 'stroke-dasharray="4 2"' : ''}/><text class="end" x="${x + 31}" y="${e.ly + 4}">${esc(e.o.s)} ${e.o.v[n - 1]}</text>`;
     }
   }
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Qualified stocks per day by sector">${g}<g id="hv"></g><rect class="hit" x="${m.l}" y="0" width="${iw}" height="${H}" fill="transparent"/></svg>`;
