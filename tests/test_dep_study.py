@@ -58,6 +58,15 @@ tv, _ = D.compute(pd.concat([df[df["ticker"] == "SPY"], vol]), dates[100], dates
 x = tv[tv["design"] == "DEP-V"]
 assert len(x) == 1 and x.iloc[0]["date"] == dates[G + 12].date()
 assert np.isclose(x.iloc[0]["entry"], 25.3) and np.isclose(x.iloc[0]["stop"], 24 * 0.99)
+# DEP2: a one-day spike in the base blocks DEP-V but not DEP2; volume only has to beat the 5-day average
+soft = stock("SOFT", base + [24.6] * 60)
+soft.loc[G + 9, "high"] = 25.0
+soft.loc[G + 12, "volume"] = 1.6e6
+ts, _ = D.compute(pd.concat([df[df["ticker"] == "SPY"], soft]), dates[100], dates[-1])
+y = ts[ts["design"] == "DEP2"]
+assert len(y) == 1 and y.iloc[0]["date"] == dates[G + 12].date() and "DEP-V" not in set(ts["design"])
+assert "GOOD" not in got.get("DEP2", set())                                # its volume only equals the average
+assert D.chart_export(pd.concat([df[df["ticker"] == "SPY"], vol]), tv[tv["design"] == "DEP2"].assign(catalyst=""), x)[0]["od"] == f"{dates[G + 12]:%Y-%m-%d}"
 ch = D.chart_export(pd.concat([df[df["ticker"] == "SPY"], vol]), x.assign(catalyst="earnings"))[0]
 assert ch["gi"] == 60 and ch["d"][ch["gi"]] == f"{dates[G]:%Y-%m-%d}" and ch["ei"] == ch["si"] + 1
 assert ch["o"][ch["ei"]] == ch["entry"] and ch["xi"] == ch["ei"] + 59 and ch["c"][ch["xi"]] == ch["xp"]

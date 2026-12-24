@@ -2,7 +2,7 @@
 
   python -m pipeline.dep_study [YEARS] [END]     YEARS of signals (default 1); END = last signal day
                                                  (blank = today). Nothing is written anywhere.
-  python -m pipeline.dep_study YEARS END charts  also prints the DEP-V chart data (gzip + base64) to the log
+  python -m pipeline.dep_study YEARS END charts  also prints the DEP2 chart data (gzip + base64) to the log
 
 All numbers below were fixed BEFORE the study was run (2026-12-24). Do not tune them on the same data.
 
@@ -21,6 +21,9 @@ Entries, each the FIRST trigger per gap only (a second try after a failed breako
   DEP     held + alive + tight + dry; buy-stop next day at the 5-day high (or the open, if above)
   DEP-V   the same base yesterday, then a close above its 5-day high on volume ≥ 1.5 × the base's
           5-day average; buy the next open
+  DEP2    owner's change (2026-12-24, after reviewing 12 months of DEP-V charts, so those 12 months are
+          not an independent test of it): the same base yesterday, then a close above the highest CLOSE
+          of its 5 days on volume above their average; buy the next open
   LOOSE   yardstick: held + alive only, same buy-stop. Shows whether tight + dry add anything
   EP      yardstick: buy the open of the day after the gap day (daily bars can't test an entry on
           the gap day itself)
@@ -42,7 +45,7 @@ from . import watchlist as W
 from .lp_design import _f, run_exits
 from .report import Report
 
-DESIGNS = ["DEP", "DEP-V", "LOOSE", "EP"]
+DESIGNS = ["DEP", "DEP-V", "DEP2", "LOOSE", "EP"]
 PLANS = ["A", "B"]
 GAP_MIN, GAP_MAX = 0.10, 2.00
 GAP_VOL = 3.0
@@ -74,6 +77,7 @@ def ticker_rows(cd, ticker, first_day, last_day, spy):
     o, h, l, c, v = (p[k] for k in "ohlcv")
     hi5 = cd["high"].rolling(5).max().to_numpy(float)
     lo5 = cd["low"].rolling(5).min().to_numpy(float)
+    hc5 = cd["close"].rolling(5).max().to_numpy(float)
     v5 = cd["volume"].rolling(5).mean().to_numpy(float)
     rng5 = ((cd["high"] - cd["low"]) / cd["close"] * 100).rolling(5).mean().to_numpy(float)
     atr50 = cd["TR"].rolling(50, min_periods=50).mean().to_numpy(float)
@@ -131,6 +135,9 @@ def ticker_rows(cd, ticker, first_day, last_day, spy):
                         and v[i] >= BREAK_VOL * v5[i - 1]):
                     done.add("DEP-V")
                     add("DEP-V", g, i, o[i + 1], lo5[i - 1])
+            if "DEP2" not in done and i + 1 < n and prev_base and c[i] > hc5[i - 1] and v[i] > v5[i - 1]:
+                if add("DEP2", g, i, o[i + 1], lo5[i - 1]):
+                    done.add("DEP2")
             prev_base = base
         if in_range[g]:
             gaps.append({"ticker": ticker, "date": dates.iat[g].date(), **seen, "trig": "DEP" in done,
@@ -252,12 +259,12 @@ def main(argv):
             [{"design": d, **stats(tr[tr["design"] == d], plan, months)} for d in DESIGNS]))
     for col in ("on watchlist", "RS on signal day", "catalyst", "days after gap"):
         rep.table(f"Exit B by {col}", split_table(tr, col), max_rows=40)
-    for name in ("DEP", "DEP-V"):
+    for name in ("DEP", "DEP-V", "DEP2"):
         rep.table(f"{name} by signal month, exit B", split_table(tr, "month", designs=(name,)), max_rows=130)
         rep.table(f"Every {name} trade", trade_list(tr[tr["design"] == name]), max_rows=400)
     rep.write()
     if len(argv) > 2 and argv[2] == "charts":
-        print_charts(chart_export(df, tr[tr["design"] == "DEP-V"]))
+        print_charts(chart_export(df, tr[tr["design"] == "DEP2"], tr[tr["design"] == "DEP-V"]))
     return 0
 
 
@@ -266,8 +273,10 @@ CHART_COLS = dict(o="open", h="high", l="low", c="close", e10="EMA10", e20="EMA2
                   s200="SMA200", rsi="RSI")
 
 
-def chart_export(df, t):
-    """One chart per trade: bars around it, and the gap / signal / entry / exit positions in those bars."""
+def chart_export(df, t, old=None):
+    """One chart per trade: bars around it, and the gap / signal / entry / exit positions in those bars.
+    old: another design's trades; its signal for the same gap is added as od (date) and op (return %)."""
+    was = {} if old is None else {(x["ticker"], x["gap_date"]): x for _, x in old.iterrows()}
     df = df[df["ticker"].isin(set(t["ticker"]) | {C.RS_LINE_BENCHMARK})].copy()
     df["date"] = pd.to_datetime(df["date"])
     for col in ["close", "high", "low", "open", "rs_rating", "rs_rating_3m", "volume", "rs_change_20d_pct"]:
@@ -286,7 +295,9 @@ def chart_export(df, t):
             closed = pd.notna(x["B_days"])
             info = {k: (w[k].dropna().iloc[-1] if k in w and w[k].notna().any() else None)
                     for k in ("company_name", "sector", "industry")}
+            o = was.get((ticker, x["gap_date"]))
             out.append({
+                "od": None if o is None else f"{o['date']:%Y-%m-%d}", "op": None if o is None else num(o["B_pct"], 4),
                 "t": ticker, "name": info["company_name"], "sector": info["sector"], "industry": info["industry"],
                 "gap": num(x["gap_pct"], 4), "rs": num(x["rs"], 3), "list": bool(x["on_list"]),
                 "cat": x["catalyst"], "entry": num(x["entry"]), "stop": num(x["stop"]),
