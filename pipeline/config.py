@@ -20,6 +20,7 @@ MAX_RETRIES             = 3
 RETRY_PASS_PAUSE_SEC    = 45     # pause before the second pass over failed tickers
 MIN_SUCCESS_RATE        = 0.97   # share of tickers with a good bar (not failed, not blank); below this nothing is uploaded or published
 MARKET_CLOSE_BUFFER     = "16:30"  # New York time; a bar dated today is dropped before this
+CATCHUP_SINGLE_DAYS     = 3      # up to this many missing days are asked for one day at a time
 REFERENCE_TICKER        = "SPY"  # used to detect weekends / holidays
 MAX_TICKER_LEN          = 8
 

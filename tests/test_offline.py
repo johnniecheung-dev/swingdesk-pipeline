@@ -108,23 +108,67 @@ class FakeClient:
             return FakeJob(pd.DataFrame({"ticker": ["SPY", "OLD", "GAP", "VIX"],
                                          "last_date": pd.to_datetime(["2026-12-18","2026-12-18","2026-01-16","2026-12-18"]).date}))
         raise AssertionError(sql)
-asked = {}
+asked, reqs = {}, {}
 def fake_fetch(t, start_ts, end_ts, today, drop):
     s0 = pd.Timestamp(start_ts, unit="s", tz="UTC").tz_convert("America/New_York").tz_localize(None).normalize()
-    asked[t] = s0.date()
-    d = pd.bdate_range(max(s0, pd.Timestamp("2016-12-01")), "2026-12-21")
+    e0 = pd.Timestamp(end_ts, unit="s", tz="UTC").tz_convert("America/New_York").tz_localize(None).normalize()
+    asked.setdefault(t, s0.date()); reqs.setdefault(t, []).append((str(s0.date()), str(e0.date())))
+    d = pd.bdate_range(max(s0, pd.Timestamp("2016-12-01")), min(e0 - pd.Timedelta(days=1), pd.Timestamp("2026-12-21")))
+    if len(d) == 0: return pd.DataFrame(), [], "no data"
     return pd.DataFrame({"date": d, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 100}), [], None
 D.fetch_ticker = fake_fetch
 D.C.RETRY_PASS_PAUSE_SEC = 0
 r = D.run(FakeClient(), end_date="2026-12-21")
 print("asked starts:", asked); print("backfilled:", r.backfilled); print("stale:", r.stale)
 # new days only: the day after the last stored day (Fri 18 Dec -> from Sat 19 Dec)
-assert asked["OLD"] == pd.Timestamp("2026-12-19").date() and asked["SPY"] == pd.Timestamp("2026-12-19").date()
-assert asked["GAP"] == pd.Timestamp("2026-01-17").date()
+assert reqs["OLD"] == [("2026-12-21", "2026-12-22")], reqs["OLD"]     # Monday only, no weekend days
+assert reqs["GAP"] == [("2026-01-17", "2026-12-21"), ("2026-12-21", "2026-12-22")], reqs["GAP"]
 assert asked["NEW"] <= (pd.Timestamp.now(tz="America/New_York").tz_localize(None).normalize() - pd.DateOffset(years=10)).date()
 assert set(r.backfilled) == {"GAP", "NEW"} and not r.stale
 assert r.prices[r.prices.ticker == "OLD"].date.min() == pd.Timestamp("2026-12-21").date()
 assert "VIX" in set(r.prices.ticker)
+assert r.success_rate == 1
+
+# ── missed nights: one request per day, and never a stored day after a missing one ──
+class Behind(FakeClient):
+    def query(self, sql):
+        if "MAX(date) AS last_date" in sql:
+            return FakeJob(pd.DataFrame({"ticker": ["SPY", "OLD", "GAP", "NEW", "VIX"], "last_date": pd.to_datetime(["2026-12-18"] * 5).date}))
+        return super().query(sql)
+BAD = {}          # (ticker, day) -> error;  ("*", day) = every ticker
+def fake_day(t, start_ts, end_ts, today, drop):
+    days = pd.bdate_range(*[pd.Timestamp(x, unit="s", tz="UTC").tz_convert("America/New_York").tz_localize(None).normalize() for x in (start_ts, end_ts - 86400)])
+    calls.append((t, [str(d.date()) for d in days]))
+    if len(days) == 1:
+        e = BAD.get((t, str(days[0].date())), BAD.get(("*", str(days[0].date()))))
+        if e:
+            df = pd.DataFrame(); df.attrs["blank_dates"] = [days[0].date()] if e == D.BLANK_REASON else []
+            return df, [], e
+    return pd.DataFrame({"date": days, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 100}), [], None
+D.fetch_ticker = fake_day
+def night(end, bad):
+    global calls
+    calls = []; BAD.clear(); BAD.update(bad)
+    res = D.run(Behind(), end_date=end)
+    got = {} if res.prices is None else {t: [str(x) for x in g.date] for t, g in res.prices.groupby("ticker")}
+    return res, got
+r, got = night("2026-12-22", {})                                   # Monday's run was missed
+assert got["OLD"] == ["2026-12-21", "2026-12-22"] and all(len(d) == 1 for _, d in calls) and r.success_rate == 1
+assert len(calls) == 2 + 5 * 2, len(calls)
+r, got = night("2026-12-22", {("*", "2026-12-21"): "no data"})     # Monday was a holiday: not asked for again
+assert got["OLD"] == ["2026-12-22"] and len(calls) == 2 + 5 and r.success_rate == 1
+r, got = night("2026-12-22", {("OLD", "2026-12-21"): D.BLANK_REASON})   # one stock blank on the older day
+assert "OLD" not in got and r.failed == {"OLD": D.BLANK_REASON} and got["GAP"] == ["2026-12-21", "2026-12-22"]
+r, got = night("2026-12-22", {("OLD", "2026-12-22"): D.BLANK_REASON})   # ... or on the latest day
+assert got["OLD"] == ["2026-12-21"] and r.failed == {"OLD": D.BLANK_REASON} and r.n_ok == 4
+assert not r.prices.duplicated(["ticker", "date"]).any()
+r, got = night("2026-12-22", {("*", "2026-12-22"): D.BLANK_REASON})     # latest day blank for all: the run must stop
+assert r.success_rate == 0 and r.latest_date == pd.Timestamp("2026-12-22")
+r, got = night("2026-12-25", {})                                   # 5 days missing: older days together, latest alone
+assert [d for t, d in calls if t == "OLD"][-1] == ["2026-12-25"] and len([1 for t, _ in calls if t == "OLD"]) == 2 and len(got["OLD"]) == 5
+assert night("2026-12-20", {})[0].status == "no_new_day" and not calls      # weekend
+assert night("2026-12-21", {("*", "2026-12-21"): "no data"})[0].status == "no_new_day"   # holiday
+print("CATCH-UP CHECKS PASSED")
 print("ALL OFFLINE CHECKS PASSED")
 
 # ── historical watchlist ──

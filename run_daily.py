@@ -73,7 +73,7 @@ def main():
                 rep.write()
                 return 0
 
-            n_ok = dl.prices["ticker"].nunique()
+            n_ok = dl.n_ok
             n_blank = sum(1 for t in dl.failed if dl.failed[t] == download.BLANK_REASON)
             n_other = len(dl.failed) - n_blank
             rep.section("Download", [

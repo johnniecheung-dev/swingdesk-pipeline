@@ -2,7 +2,7 @@
 
 This runs every weekday after the US close on GitHub Actions (free). It does five steps in order:
 
-1. **Download.** Gets daily bars from Yahoo for every listed ticker in `company_profile`. It downloads only the days after the last stored day (like the original Colab script); a ticker that failed or came back blank is caught up on the next run. The upload stops only if fewer than 97% of tickers have a good bar.
+1. **Download.** Gets daily bars from Yahoo for every listed ticker in `company_profile`. It downloads only the days after the last stored day (like the original Colab script); a ticker that failed or came back blank is caught up on the next run. After a missed night, each missing day is asked for separately, because Yahoo can leave the latest close blank in a multi-day request. The upload stops only if fewer than 97% of tickers have a good bar.
 2. **Upload.** Loads them into BigQuery: staging table, MERGE, `days_of_history`, RS and RS 3M.
 3. **Breadth.** Builds the Momentum Breadth Dashboard data (`docs/data.json`).
 4. **Watchlist.** Builds the watchlist and chart data (`docs/watchlist_data.js`).
@@ -77,7 +77,7 @@ Repo → **Actions → Daily pipeline → Run workflow**:
 1. Choose `dry-run` first. It downloads and reports but writes nothing to BigQuery, and it rebuilds the website from data already stored.
 2. Check the run's Summary page.
 3. Then run `full` once by hand.
-4. The schedule runs at **10:00pm New York, Monday–Friday**, all year (two UTC triggers; only the one matching New York's daylight-saving clock goes ahead). That is 1pm Sydney in the northern summer and 2pm in the northern winter.
+4. The schedule runs at **9:30pm New York, Monday–Friday**, all year (two UTC triggers; only the one matching New York's daylight-saving clock goes ahead). That is 11:30am, 12:30pm or 1:30pm Sydney, depending on daylight saving in both cities. GitHub can start it 30–45 minutes late.
 
 The website address is then `https://<your-user>.github.io/<repo>/`.
 

@@ -6,6 +6,9 @@ Based on script1_download.py, with these changes:
     (Yahoo answers a multi-day request from its daily history, whose latest close can
     still be empty hours after the close; a request for new days only gets the
     finished bar. Seen on 22 Dec 2026.)
+  - so the latest day is always a request of its own. Catching up on a few missing days
+    asks for each day separately; a longer gap (or a new ticker's history) is one request
+    for the older days plus one for the latest day
   - fills gaps: a ticker whose last stored bar is older than the last stored day
     (it failed or was blank before) is downloaded from the day after its last bar;
     a ticker with no history gets BACKFILL_NEW_YEARS
@@ -80,8 +83,14 @@ class DownloadResult:
 
     @property
     def success_rate(self):
-        ok = self.prices["ticker"].nunique() if self.prices is not None else 0
-        return ok / self.expected if self.expected else 0.0
+        return self.n_ok / self.expected if self.expected else 0.0
+
+    @property
+    def n_ok(self):
+        """Tickers with every requested day up to the latest one (older days alone do not count)."""
+        if self.prices is None:
+            return 0
+        return len(set(self.prices["ticker"]) - {_key(t) for t in self.failed})
 
 
 def fetch_ticker(ticker, start_ts, end_ts, today_ny, drop_today):
@@ -138,6 +147,56 @@ def fetch_ticker(ticker, start_ts, end_ts, today_ny, drop_today):
 BLANK_REASON = "blank: Yahoo sent the day with no close"
 
 
+def _ts(day):
+    return int(pd.Timestamp(day).tz_localize(NY).timestamp())
+
+
+def _requests(days, start):
+    """[(first day, day after the last day)] for the days wanted; the latest day is always on its own."""
+    one = pd.Timedelta(days=1)
+    if len(days) <= C.CATCHUP_SINGLE_DAYS:
+        return [(d, d + one) for d in days]
+    return [(start, days[-1]), (days[-1], days[-1] + one)]
+
+
+def fetch_days(ticker, start, days, today_ny, drop_today):
+    """fetch_ticker for each request in turn. Returns (DataFrame, split_events, error_or_None).
+
+    Stops at the first failed or blank day and keeps only the days before it, so a ticker never
+    has a stored day after a missing one (the next run continues from its last stored day).
+    """
+    frames, splits, blanks, err = [], [], [], "no data"
+    for a, b in _requests(days, start):
+        df, sp, err = fetch_ticker(ticker, _ts(a), _ts(b), today_ny, drop_today)
+        blanks += df.attrs.get("blank_dates", [])
+        if err in ("no data", "no complete bar"):   # holiday, halted, or not listed yet; only the latest day matters
+            continue
+        if err and not (err == BLANK_REASON and b - a > pd.Timedelta(days=1)):
+            break
+        splits += [x for x in sp if a.date() <= x["date"] < b.date()]
+        if not df.empty:
+            frames.append(df[(df["date"] >= a) & (df["date"] < b)])
+    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    out.attrs["blank_dates"] = blanks
+    return out, splits, err
+
+
+def trading_days(start, end, today_ny, drop_today):
+    """New trading days from start to end, from the reference ticker (skips weekends and holidays)."""
+    days = [d for d in pd.bdate_range(start, end) if not (drop_today and d >= today_ny)]
+    if not days:
+        return []
+    found = set()
+    for a, b in _requests(days, days[0]):
+        df, _, err = fetch_ticker(C.REFERENCE_TICKER, _ts(a), _ts(b), today_ny, drop_today)
+        if err and err not in ("no data", "no complete bar", BLANK_REASON):
+            raise RuntimeError(f"Reference ticker {C.REFERENCE_TICKER} failed: {err}")
+        got = [] if df.empty else list(df["date"])
+        # a blank day is still a trading day: go on, it counts as a failed download
+        found |= {pd.Timestamp(d) for d in got + list(df.attrs.get("blank_dates", [])) if a <= pd.Timestamp(d) < b}
+    return sorted(found)
+
+
 def load_universe(client):
     df = client.query(f"""
         SELECT DISTINCT TRIM(ticker) AS ticker
@@ -177,24 +236,27 @@ def _key(t):
     return "VIX" if t == "^VIX" else t
 
 
-def _run_pass(tickers, starts, end_ts, today_ny, drop_today):
-    frames, splits, failed, blanks = [], [], {}, {}
+def _run_pass(tickers, starts, start, new_days, today_ny, drop_today):
+    """Returns ({ticker: frame}, {ticker: splits}, {ticker: reason}, {ticker: blank dates})."""
+    def wanted(t):   # weekdays before the window (only for a ticker that is behind), then the new trading days
+        return [d for d in pd.bdate_range(starts[t], start - pd.Timedelta(days=1))] + new_days
+
+    frames, splits, failed, blanks = {}, {}, {}, {}
     done = 0
     with ThreadPoolExecutor(max_workers=C.MAX_WORKERS) as ex:
-        futs = {ex.submit(fetch_ticker, t, int(starts[t].tz_localize(NY).timestamp()),
-                          end_ts, today_ny, drop_today): t for t in tickers}
+        futs = {ex.submit(fetch_days, t, starts[t], wanted(t), today_ny, drop_today): t for t in tickers}
         for fut in as_completed(futs):
             t = futs[fut]
             df, sp, err = fut.result()
             if df.attrs.get("blank_dates"):
                 blanks[t] = df.attrs["blank_dates"]
-            splits += [x for x in sp if x["date"] >= starts[t].date()]
+            splits[t] = [x for x in sp if x["date"] >= starts[t].date()]
             if err:
                 failed[t] = err
-            else:
-                df = df[df["date"] >= starts[t]]
+            if not df.empty:         # a failed ticker keeps the days before the one that failed
+                df = df[df["date"] >= starts[t]].copy()
                 df.insert(0, "ticker", _key(t))
-                frames.append(df)
+                frames[t] = df
             done += 1
             if done % 250 == 0:
                 print(f"   {done}/{len(tickers)} done, {len(failed)} failed so far")
@@ -218,24 +280,19 @@ def run(client, end_date=None, force=False):
         return DownloadResult(status="no_new_day", start_date=start, latest_date=last_stored,
                               message=f"No new trading day: last stored day is {last_stored.date()}.")
 
-    end_ts = int((end + pd.Timedelta(days=1)).tz_localize(NY).timestamp())
     print(f"Last stored date: {last_stored.date() if last_stored is not None else 'none'}")
     print(f"Download window : {start.date()} → {end.date()}"
           + ("  (today's bar dropped: session not finished)" if drop_today else ""))
 
     # Weekend / holiday check on the reference ticker
-    ref, _, err = fetch_ticker(C.REFERENCE_TICKER, int(start.tz_localize(NY).timestamp()), end_ts,
-                               today_ny, drop_today)
-    if err == BLANK_REASON:      # a new day exists, but SPY came back blank: go on, it counts as a failure
-        latest = pd.Timestamp(max(ref.attrs["blank_dates"]))
-    elif err in ("no data", "no complete bar"):
+    new_days = trading_days(start, end, today_ny, drop_today)
+    if not new_days:
         return DownloadResult(status="no_new_day", latest_date=last_stored, start_date=start,
                               message=f"No new trading day: {C.REFERENCE_TICKER} has no bar after "
                                       f"{last_stored.date() if last_stored is not None else 'none'}.")
-    elif err:
-        raise RuntimeError(f"Reference ticker {C.REFERENCE_TICKER} failed: {err}")
-    else:
-        latest = ref["date"].max()
+    latest = new_days[-1]
+    if len(new_days) > 1:
+        print(f"{len(new_days)} days to download: " + ", ".join(str(d.date()) for d in new_days[-10:]))
     if not force and last_stored is not None and latest <= last_stored:
         return DownloadResult(status="no_new_day", latest_date=latest, start_date=start,
                               message=f"No new trading day: {C.REFERENCE_TICKER}'s latest bar is "
@@ -267,14 +324,17 @@ def run(client, end_date=None, force=False):
     print(f"Downloading {len(tickers)} tickers, {C.MAX_WORKERS} workers, "
           f"{C.MIN_INTERVAL}s between requests…")
     t0 = time.time()
-    frames, splits, failed, blanks = _run_pass(tickers, starts, end_ts, today_ny, drop_today)
+    frames, splits, failed, blanks = _run_pass(tickers, starts, start, new_days, today_ny, drop_today)
     retry = [t for t in failed if t not in stale_before]
     if retry:
         print(f"Second pass over {len(retry)} failed tickers in {C.RETRY_PASS_PAUSE_SEC}s…")
         time.sleep(C.RETRY_PASS_PAUSE_SEC)
-        f2, s2, failed2, b2 = _run_pass(retry, starts, end_ts, today_ny, drop_today)
-        frames += f2
-        splits += s2
+        f2, s2, failed2, b2 = _run_pass(retry, starts, start, new_days, today_ny, drop_today)
+        for t in retry:              # the second pass replaces the first
+            frames.pop(t, None)
+            splits.pop(t, None)
+        frames.update(f2)
+        splits.update(s2)
         for t in retry:
             failed.pop(t, None)
             blanks.pop(t, None)
@@ -282,7 +342,7 @@ def run(client, end_date=None, force=False):
         failed.update(failed2)
     print(f"Download finished in {(time.time() - t0) / 60:.1f} min")
 
-    prices = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(
+    prices = pd.concat(list(frames.values()), ignore_index=True) if frames else pd.DataFrame(
         columns=["ticker", "date", "open", "high", "low", "close", "volume"])
     prices["date"] = pd.to_datetime(prices["date"])
     for c in ["open", "high", "low", "close"]:
@@ -306,7 +366,7 @@ def run(client, end_date=None, force=False):
     backfilled = {t: {"from": d, "rows": int(rows.get(_key(t), 0))} for t, d in backfill.items()}
     prices["date"] = prices["date"].dt.date
 
-    res = DownloadResult(status="ok", prices=prices, splits=splits, failed=failed,
+    res = DownloadResult(status="ok", prices=prices, splits=[x for v in splits.values() for x in v], failed=failed,
                          attempted=len(tickers),
                          expected=len(tickers) - len([t for t in stale_before if t in failed]),
                          start_date=start, latest_date=latest, stale=stale)
