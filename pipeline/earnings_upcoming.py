@@ -11,6 +11,8 @@ Dates come in batches from Yahoo's quote service; stocks without one there are a
 is compared with Yahoo's earnings calendar page. If Yahoo gives nothing for a stock this time, its last known
 date is kept while it still lies ahead. Nothing is written when too few stocks have a date.
 """
+import base64
+import gzip
 import random
 import sys
 import time
@@ -177,6 +179,9 @@ def main(argv, batch=quote_batch, one=calendar_one, page=B.fetch_one):
                                 f"{n['a']} to {n['b']}."])
         why = None if ok else "row count"
     rep.write()
+    b = base64.b64encode(gzip.compress(new[COLUMNS[:-1]].to_csv(index=False).encode())).decode()    # the full list, for the log
+    for k in range(0, len(b), 4000):
+        print("EUP " + b[k:k + 4000])
     return 1 if write and why else 0
 
 
