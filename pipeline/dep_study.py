@@ -2,7 +2,7 @@
 
   python -m pipeline.dep_study [YEARS] [END]     YEARS of signals (default 1); END = last signal day
                                                  (blank = today). Nothing is written anywhere.
-  python -m pipeline.dep_study YEARS END charts  also prints the DEP2 chart data (gzip + base64) to the log
+  python -m pipeline.dep_study YEARS END charts  also prints the DEP3 chart data (gzip + base64) to the log
 
 All numbers below were fixed BEFORE the study was run (2026-12-24). Do not tune them on the same data.
 
@@ -24,6 +24,14 @@ Entries, each the FIRST trigger per gap only (a second try after a failed breako
   DEP2    owner's change (2026-12-24, after reviewing 12 months of DEP-V charts, so those 12 months are
           not an independent test of it): the same base yesterday, then a close above the highest CLOSE
           of its 5 days on volume above their average; buy the next open
+  DEP3    owner's second change (2026-12-24, same caveat): the DEP2 signal, with
+          - the signal close at most 10% above the gap-day close (further up it is a running EP, not delayed)
+          - no entry within 10 trading days of a report (entry day to report day), or on a signal-day report
+          - the signal bar's low as the stop
+          - everything sold at the last close before a report, whether or not the stop or trail was hit
+          - one more try, on a new signal, after the first was stopped out
+          A signal that a rule turns down does not use up a try. No report date known = traded, but marked.
+          Measured with exit B only. The variants in VARIANTS each leave one of these rules out.
   LOOSE   yardstick: held + alive only, same buy-stop. Shows whether tight + dry add anything
   EP      yardstick: buy the open of the day after the gap day (daily bars can't test an entry on
           the gap day itself)
@@ -42,11 +50,18 @@ import pandas as pd
 from . import config as C
 from . import history as H
 from . import watchlist as W
-from .lp_design import _f, run_exits
+from .lp_design import MIN_RISK_PCT, _f, run_exits
 from .report import Report
 
 DESIGNS = ["DEP", "DEP-V", "DEP2", "LOOSE", "EP"]
 PLANS = ["A", "B"]
+ALL_RULES = dict(ext=0.10, block=10, sell=True, tries=2, bar_stop=True)
+VARIANTS = {"DEP3": ALL_RULES,
+            "DEP3, 5-day-low stop": {**ALL_RULES, "bar_stop": False},
+            "DEP3, no re-entry": {**ALL_RULES, "tries": 1},
+            "DEP3, no 10% limit": {**ALL_RULES, "ext": np.inf},
+            "DEP3, no earnings rules": {**ALL_RULES, "block": 0, "sell": False}}
+KNOWN_DAYS = 100                    # calendar days ahead in which a report date is expected to be known
 GAP_MIN, GAP_MAX = 0.10, 2.00
 GAP_VOL = 3.0
 MIN_PRICE = 5.0
@@ -70,8 +85,9 @@ def gap_days(d):
             & (d["close"] * d["volume"] >= MIN_GAP_DOLLARS)).to_numpy(bool)
 
 
-def ticker_rows(cd, ticker, first_day, last_day, spy):
-    """(trades, gaps) of one ticker. A trade's 'date' is its signal day (the close before the entry)."""
+def ticker_rows(cd, ticker, first_day, last_day, spy, reports=None):
+    """(trades, gaps) of one ticker. A trade's 'date' is its signal day (the close before the entry).
+    reports: the ticker's report dates, sorted (None = none known)."""
     p = {k: cd[n].to_numpy(float) for k, n in
          dict(o="open", h="high", l="low", c="close", v="volume", e10="EMA10", e20="EMA20").items()}
     o, h, l, c, v = (p[k] for k in "ohlcv")
@@ -84,8 +100,15 @@ def ticker_rows(cd, ticker, first_day, last_day, spy):
     rs, wl, dates = cd[W.RS_COL].to_numpy(float), cd["qualified"].to_numpy(bool), cd["date"]
     n = len(cd)
     in_range = ((dates >= first_day) & (dates <= last_day)).to_numpy(bool)
-    trades, gaps = [], []
+    trades, gaps, blocked = [], [], []
     g_idx = np.flatnonzero(gap_days(cd))
+    days = dates.to_numpy("datetime64[D]")
+    reports = np.array([] if reports is None else reports, dtype="datetime64[D]")
+    # bar of each report = first bar on or after its date; past the last bar, counted on in weekdays
+    rep_bar = np.searchsorted(days, reports)
+    late = rep_bar == n
+    if late.any():
+        rep_bar[late] = n + np.busday_count(days[-1] + np.timedelta64(1, "D"), reports[late])
 
     def add(design, g, i, e, s):
         """Signal on bar i, entry on bar i+1 at e, stop s. False = no trade."""
@@ -106,13 +129,56 @@ def ticker_rows(cd, ticker, first_day, last_day, spy):
         trades.append(r)
         return True
 
+    def dep3(name, g, signals, ext, block, sell, tries, bar_stop):
+        """The owner's rules on one gap: signals = its DEP2 signal bars, in order."""
+        k, free, prev = 0, 0, {}
+        for i in signals:
+            j = i + 1
+            if k == tries:
+                break
+            e, s = o[j], l[i] if bar_stop else lo5[i - 1]
+            if i < free or c[i] > c[g] * (1 + ext) or not (np.isfinite(e) and 0 < s < e):
+                continue
+            nr = np.searchsorted(rep_bar, i)                # next report, one on the signal day included
+            E = int(rep_bar[nr]) if nr < len(rep_bar) else None
+            if block and E is not None and E - j < block:
+                if in_range[i]:
+                    blocked.append((name, ticker, dates.iat[i].date()))
+                continue
+            x = run_exits(p, j, e, s)
+            pct, R, held = x["B_pct"], x["B_R"], x["B_days"]
+            why = "" if not np.isfinite(held) else (
+                "stop" if l[j + int(held) - 1] < s else "EMA10" if armed_before(j, held, e, s) else "60 days")
+            if sell and E is not None and E > j and E - 1 < n and not held <= E - j:
+                pct, held, why = (c[E - 1] / e - 1) * 100, E - j, "earnings"
+                R = (c[E - 1] - e) / (e - s) if (e - s) / e * 100 >= MIN_RISK_PCT else np.nan
+            k += 1
+            if in_range[i]:
+                known = nr < len(reports) and (reports[nr] - days[j]).astype(int) <= KNOWN_DAYS
+                trades.append({
+                    "design": name, "ticker": ticker, "gap_date": dates.iat[g].date(),
+                    "before_gap": dates.iat[g - 1].date(), "date": dates.iat[i].date(), "bars": j - g,
+                    "gap_pct": (o[g] / c[g - 1] - 1) * 100, "entry": e, "stop": s, "risk_pct": (e - s) / e * 100,
+                    "rs": rs[i], "on_list": bool(wl[i]), "B_pct": pct, "B_R": R, "B_days": held,
+                    "try": k, "why": why, "report": reports[nr].item() if known else None,
+                    "day_pct": (c[i] / c[i - 1] - 1) * 100, "vol_x": v[i] / v5[i - 1], **prev})
+            if why != "stop":
+                break
+            free = j + int(held) - 1                        # a new signal counts from the stop-out day's close
+            prev = {"first_out": dates.iat[free].date(), "first_pct": pct}
+
+    def armed_before(j, held, e, s):
+        """True if exit B's trail (not the 60-day limit) closed the trade on its last day."""
+        z = j + int(held) - 1
+        return bool((h[j:z] >= 2 * e - s).any() and c[z] < p["e10"][z])
+
     for gi, g in enumerate(g_idx):
         nxt = g_idx[gi + 1] if gi + 1 < len(g_idx) else n
         if g + 1 < n:
             add("EP", g, g, o[g + 1], l[g])
         floor = c[g - 1] + HOLD_FRAC * (o[g] - c[g - 1])
         seen = dict(held=False, tight=False, base=False)
-        done, prev_base = set(), False
+        done, prev_base, signals = set(), False, []
         for i in range(g + 1, min(g + LAST_BAR + 1, nxt)):
             if c[i] < floor:
                 break
@@ -135,18 +201,23 @@ def ticker_rows(cd, ticker, first_day, last_day, spy):
                         and v[i] >= BREAK_VOL * v5[i - 1]):
                     done.add("DEP-V")
                     add("DEP-V", g, i, o[i + 1], lo5[i - 1])
-            if "DEP2" not in done and i + 1 < n and prev_base and c[i] > hc5[i - 1] and v[i] > v5[i - 1]:
-                if o[i + 1] > lo5[i - 1]:       # opened above the stop: this is the gap's one signal,
+            if i + 1 < n and prev_base and c[i] > hc5[i - 1] and v[i] > v5[i - 1]:
+                signals.append(i)
+                if "DEP2" not in done and o[i + 1] > lo5[i - 1]:       # opened above the stop: this is the gap's one signal,
                     done.add("DEP2")            # even if it falls before first_day (then not counted)
                     add("DEP2", g, i, o[i + 1], lo5[i - 1])
             prev_base = base
+        for name, rules in VARIANTS.items():
+            dep3(name, g, signals, **rules)
         if in_range[g]:
             gaps.append({"ticker": ticker, "date": dates.iat[g].date(), **seen, "trig": "DEP" in done,
                          "young": g + LAST_BAR >= n})
-    return trades, gaps
+    return trades, gaps, blocked
 
 
-def compute(df, first_day, last_day):
+def compute(df, first_day, last_day, reports=None):
+    """(trades, gaps). reports: ticker → its report dates, for the earnings rules."""
+    reports = reports or {}
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"])
     for col in ["close", "high", "low", "open", "rs_rating", "rs_rating_3m", "volume", "rs_change_20d_pct"]:
@@ -156,17 +227,21 @@ def compute(df, first_day, last_day):
            .sort_index()[["open", "close"]])
     if spy.empty:
         raise RuntimeError(f"Benchmark {C.RS_LINE_BENCHMARK} not found")
-    trades, gaps = [], []
+    trades, gaps, blocked = [], [], []
     for ticker, data in df.groupby("ticker", sort=True):
         if ticker == C.RS_LINE_BENCHMARK or len(data) < 60 or (data["sector"] == "Index").any():
             continue
         data = data.sort_values("date")
         if not gap_days(data).any():
             continue
-        t, g = ticker_rows(H.series(data, spy["close"]), ticker, first_day, last_day, spy)
+        t, g, b = ticker_rows(H.series(data, spy["close"]), ticker, first_day, last_day, spy,
+                              reports.get(ticker))
         trades += t
         gaps += g
-    return pd.DataFrame(trades), pd.DataFrame(gaps)
+        blocked += b
+    tr = pd.DataFrame(trades)
+    tr.attrs["blocked"] = len({b[1:] for b in blocked if b[0] == "DEP3"})
+    return tr, pd.DataFrame(gaps)
 
 
 def stats(g, plan, months=None):
@@ -215,7 +290,14 @@ def main(argv):
     q_start = first_day - pd.Timedelta(days=H.WARMUP_DAYS)
     q_end = min(now, last_day + pd.Timedelta(days=100))          # room for 60-day exits
     df = client.query(W.query_sql(f"{q_start:%Y-%m-%d}", f"{q_end:%Y-%m-%d}")).to_dataframe()
-    tr, gaps = compute(df, first_day, last_day)
+    try:
+        e = client.query(f"""SELECT DISTINCT ticker, DATE(earnings_date) AS ed FROM `{H.EARNINGS_TABLE}`
+                             WHERE earnings_date >= TIMESTAMP('{q_start:%Y-%m-%d}')""").to_dataframe().dropna()
+        reports = {t: np.unique(pd.to_datetime(x).to_numpy("datetime64[D]")) for t, x in e.groupby("ticker")["ed"]}
+    except Exception as ex:
+        rep.warning(f"Report dates could not be read, so DEP3 ran WITHOUT its earnings rules: {ex}")
+        reports = {}
+    tr, gaps = compute(df, first_day, last_day, reports)
     if tr.empty or gaps.empty:
         rep.section("DEP study", ["No gap days or trades found."])
         rep.write()
@@ -263,9 +345,24 @@ def main(argv):
     for name in ("DEP", "DEP-V", "DEP2"):
         rep.table(f"{name} by signal month, exit B", split_table(tr, "month", designs=(name,)), max_rows=130)
         rep.table(f"Every {name} trade", trade_list(tr[tr["design"] == name]), max_rows=400)
+    d3 = tr[tr["design"].isin(VARIANTS)]
+    rep.table(f"DEP3 and what each of its rules changes, exit B ({tr.attrs.get('blocked', 0)} signals turned down "
+              "for a report within 10 trading days)",
+              pd.DataFrame([{"design": d, **stats(d3[d3["design"] == d], "B", months),
+                             "stopped": _f((d3[d3["design"] == d]["why"] == "stop").sum()
+                                           / max(d3[d3["design"] == d]["B_days"].notna().sum(), 1) * 100, 0, "%"),
+                             "worst %": _f(d3[d3["design"] == d]["B_pct"].min(), 1, "%")} for d in VARIANTS]))
+    d3 = d3[d3["design"] == "DEP3"].copy()
+    d3["signal day gain"] = pd.cut(d3["day_pct"], [-99, 2, 4, 7, 999], labels=["< 2%", "2–4%", "4–7%", "≥ 7%"], right=False)
+    d3["signal volume"] = pd.cut(d3["vol_x"], [0, 1.2, 1.5, 2, 999], labels=["1–1.2x", "1.2–1.5x", "1.5–2x", "≥ 2x"], right=False)
+    d3["report date"] = np.where(d3["report"].isna(), "not known", "known")
+    d3["sold by"] = d3["why"].replace("", "still open")
+    for col in ("try", "sold by", "signal day gain", "signal volume", "catalyst", "on watchlist", "report date", "month"):
+        rep.table(f"DEP3 by {col}", split_table(d3, col, designs=("DEP3",)), max_rows=130)
+    rep.table("Every DEP3 trade", trade_list(d3), max_rows=400)
     rep.write()
     if len(argv) > 2 and argv[2] == "charts":
-        print_charts(chart_export(df, tr[tr["design"] == "DEP2"], tr[tr["design"] == "DEP-V"]))
+        print_charts(chart_export(df, d3))
     return 0
 
 
@@ -274,10 +371,8 @@ CHART_COLS = dict(o="open", h="high", l="low", c="close", e10="EMA10", e20="EMA2
                   s200="SMA200", rsi="RSI")
 
 
-def chart_export(df, t, old=None):
-    """One chart per trade: bars around it, and the gap / signal / entry / exit positions in those bars.
-    old: another design's trades; its signal for the same gap is added as od (date) and op (return %)."""
-    was = {} if old is None else {(x["ticker"], x["gap_date"]): x for _, x in old.iterrows()}
+def chart_export(df, t):
+    """One chart per trade: bars around it, and the gap / signal / entry / exit positions in those bars."""
     df = df[df["ticker"].isin(set(t["ticker"]) | {C.RS_LINE_BENCHMARK})].copy()
     df["date"] = pd.to_datetime(df["date"])
     for col in ["close", "high", "low", "open", "rs_rating", "rs_rating_3m", "volume", "rs_change_20d_pct"]:
@@ -285,6 +380,7 @@ def chart_export(df, t, old=None):
             df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
     bench = (df[df["ticker"] == C.RS_LINE_BENCHMARK].drop_duplicates("date").set_index("date")["close"].sort_index())
     num = lambda v, n=6: float(f"{v:.{n}g}") if pd.notna(v) and np.isfinite(v) else None   # noqa: E731
+    iso = lambda d: f"{d:%Y-%m-%d}" if pd.notna(d) else None                              # noqa: E731
     out = []
     for ticker, trades in t.groupby("ticker"):
         cd = H.series(df[df["ticker"] == ticker].sort_values("date"), bench)
@@ -296,9 +392,9 @@ def chart_export(df, t, old=None):
             closed = pd.notna(x["B_days"])
             info = {k: (w[k].dropna().iloc[-1] if k in w and w[k].notna().any() else None)
                     for k in ("company_name", "sector", "industry")}
-            o = was.get((ticker, x["gap_date"]))
             out.append({
-                "od": None if o is None else f"{o['date']:%Y-%m-%d}", "op": None if o is None else num(o["B_pct"], 4),
+                "try": int(x["try"]), "why": x["why"], "rep": iso(x["report"]),
+                "fd": iso(x.get("first_out")), "fp": num(x.get("first_pct"), 4),     # the first try's stop-out
                 "t": ticker, "name": info["company_name"], "sector": info["sector"], "industry": info["industry"],
                 "gap": num(x["gap_pct"], 4), "rs": num(x["rs"], 3), "list": bool(x["on_list"]),
                 "cat": x["catalyst"], "entry": num(x["entry"]), "stop": num(x["stop"]),
@@ -323,12 +419,14 @@ def print_charts(charts, width=4000):
 
 def trade_list(t):
     t = t.sort_values(["date", "ticker"])
+    more = {"try": t["try"].astype(int), "sold by": t["why"], "next report": t["report"].fillna("?")} if "try" in t \
+        and t["try"].notna().all() else {}
     return pd.DataFrame({
         "ticker": t["ticker"], "gap day": t["gap_date"], "gap": t["gap_pct"].map(lambda x: _f(x, 0, "%")),
         "signal": t["date"], "bars": t["bars"], "entry": t["entry"].map(_f), "stop": t["stop"].map(_f),
         "RS": t["rs"].map(lambda x: _f(x, 0)), "list": t["on watchlist"], "catalyst": t["catalyst"],
         "A R": t["A_R"].map(_f), "B R": t["B_R"].map(_f),
-        "B %": t["B_pct"].map(lambda x: _f(x, 1, "%"))})
+        "B %": t["B_pct"].map(lambda x: _f(x, 1, "%")), **more})
 
 
 if __name__ == "__main__":

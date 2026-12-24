@@ -66,7 +66,6 @@ ts, _ = D.compute(pd.concat([df[df["ticker"] == "SPY"], soft]), dates[100], date
 y = ts[ts["design"] == "DEP2"]
 assert len(y) == 1 and y.iloc[0]["date"] == dates[G + 12].date() and "DEP-V" not in set(ts["design"])
 assert "GOOD" not in got.get("DEP2", set())                                # its volume only equals the average
-assert D.chart_export(pd.concat([df[df["ticker"] == "SPY"], vol]), tv[tv["design"] == "DEP2"].assign(catalyst=""), x)[0]["od"] == f"{dates[G + 12]:%Y-%m-%d}"
 # a first signal before first_day uses up the gap: no later signal may stand in for it
 again = soft.copy()
 again.loc[G + 12:, "close"] = [24.6 + 0.1 * k for k in range(N - G - 12)]
@@ -74,7 +73,66 @@ again.loc[G + 16, "volume"] = 4e6
 for first, want in ((dates[100], [dates[G + 12].date()]), (dates[G + 14], [])):
     ta, _ = D.compute(pd.concat([df[df["ticker"] == "SPY"], again]), first, dates[-1])
     assert list(ta[ta["design"] == "DEP2"]["date"] if len(ta) else []) == want, (first, ta)
-ch = D.chart_export(pd.concat([df[df["ticker"] == "SPY"], vol]), x.assign(catalyst="earnings"))[0]
+
+# DEP3, on SOFT: signal G+12 (close 24.6, low 24.354), bought at the next open 24.6
+def dep3(d, reports=(), name="DEP3", first=dates[100]):
+    t, _ = D.compute(pd.concat([df[df["ticker"] == "SPY"], d]), first, dates[-1], {"SOFT": pd.to_datetime(list(reports))})
+    return t[t["design"] == name], t.attrs["blocked"]
+
+
+run = soft.copy()                                   # after the signal it climbs 0.1 a day
+run.loc[G + 12:, "close"] = run.loc[G + 12:, "open"] = [24.6 + 0.1 * k for k in range(N - G - 12)]
+run.loc[G + 12:, "high"], run.loc[G + 12:, "low"] = run["close"][G + 12:] * 1.01, run["close"][G + 12:] * 0.99
+z, _ = dep3(run)
+assert len(z) == 1 and np.isclose(z.iloc[0]["stop"], 24.6 * 0.99) and np.isclose(z.iloc[0]["entry"], 24.7), z
+assert z.iloc[0]["why"] == "60 days" and pd.isna(z.iloc[0]["report"]) and z.iloc[0]["try"] == 1
+# report 9 trading days after the entry day: not bought; 10 days: bought, sold at the close before it
+z, b = dep3(run, [dates[G + 13 + 9]])
+assert b == 1 and not (pd.to_datetime(z["date"]) == dates[G + 12]).any()
+z, b = dep3(run, [dates[G + 13 + 10]])
+z = z.iloc[0]
+assert b == 0 and z["why"] == "earnings" and z["B_days"] == 10 and np.isclose(z["B_pct"], (25.6 / 24.7 - 1) * 100)
+assert z["report"] == dates[G + 23].date()
+# a report on a Saturday counts as Monday: sold on Friday's close
+sat = next(d for d in dates[G + 24:] if d.weekday() == 4)
+z = dep3(run, [sat + pd.Timedelta(days=1)])[0].iloc[0]
+assert dates[G + 13 + int(z["B_days"]) - 1] == sat
+# the last bar before a report beyond the data still sells; a report on the signal day blocks
+cut_run = run[run["date"] <= dates[G + 30]]
+z = dep3(cut_run, [dates[G + 31]])[0].iloc[0]
+assert z["why"] == "earnings" and z["B_days"] == 18
+assert dep3(run, [dates[G + 12]])[1] == 1
+# without the earnings rules the same report changes nothing
+assert dep3(run, [dates[G + 23]], "DEP3, no earnings rules")[0].iloc[0]["why"] == "60 days"
+# more than 10% above the gap-day close: not bought, except in the variant without the limit
+far = soft.copy()
+far.loc[G, "close"] = 22.3
+assert dep3(far)[0].empty and len(dep3(far, name="DEP3, no 10% limit")[0]) == 1
+# stopped out on G+14, new signal on G+17: one second try, never a third
+two = soft.copy()
+two.loc[G + 12, "low"] = 24.3                     # keeps the stop more than 1% away, so R counts
+two.loc[G + 14, "low"] = 24.0
+for k, px in ((17, 24.9), (18, 24.9), (20, 24.7), (21, 24.7), (22, 24.7), (23, 25.2), (24, 25.2)):
+    two.loc[G + k, ["open", "high", "low", "close"]] = [px, px * 1.01, px * 0.99, px]
+two.loc[G + 19, "low"] = 24.3
+two.loc[[G + 17, G + 23], "volume"] = 1.8e6
+z, _ = dep3(two)
+assert list(z["try"]) == [1, 2] and list(z["why"]) == ["stop", "stop"], z.T
+assert list(z["date"]) == [dates[G + 12].date(), dates[G + 17].date()]
+assert z.iloc[1]["first_out"] == dates[G + 14].date() and np.isclose(z.iloc[1]["first_pct"], z.iloc[0]["B_pct"])
+assert np.isclose(z.iloc[0]["B_R"], -1)
+assert len(dep3(two, name="DEP3, no re-entry")[0]) == 1
+# a first try before the window still counts as the first try
+z, _ = dep3(two, first=dates[G + 15])
+assert list(z["try"]) == [2]
+# no look-ahead: the first try is the same when the data stops the day after its entry
+z = dep3(two[two["date"] <= dates[G + 13]])[0]
+assert len(z) == 1 and z.iloc[0]["why"] == "" and np.isclose(z.iloc[0]["entry"], 24.6)
+ch = D.chart_export(pd.concat([df[df["ticker"] == "SPY"], two]), dep3(two)[0].assign(catalyst="earnings"))
+assert [c["try"] for c in ch] == [1, 2] and ch[1]["fd"] == f"{dates[G + 14]:%Y-%m-%d}" and ch[0]["fd"] is None
+assert ch[0]["d"][ch[0]["xi"]] == ch[1]["fd"] and np.isclose(ch[0]["xp"], ch[0]["stop"], rtol=1e-4)
+
+ch = D.chart_export(pd.concat([df[df["ticker"] == "SPY"], vol]), x.assign(catalyst="earnings", why="", report=None, **{"try": 1}))[0]
 assert ch["gi"] == 60 and ch["d"][ch["gi"]] == f"{dates[G]:%Y-%m-%d}" and ch["ei"] == ch["si"] + 1
 assert ch["o"][ch["ei"]] == ch["entry"] and ch["xi"] == ch["ei"] + 59 and ch["c"][ch["xi"]] == ch["xp"]
 print("DEP STUDY CHECKS PASSED")
