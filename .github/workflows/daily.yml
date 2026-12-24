@@ -95,6 +95,7 @@ jobs:
           LPX_FROM: ${{ inputs.from }}
           LPX_TO: ${{ inputs.to }}
           LPS_YEARS: ${{ inputs.years }}
+          SEC_CONTACT: ${{ inputs.mode == 'earnings-sec' && secrets.SEC_CONTACT || '' }}
         run: |
           case "$MODE" in
             lp-explain) python -m pipeline.lp_explain "$LPX_TICKER" "$LPX_FROM" "$LPX_TO"; exit 0 ;;

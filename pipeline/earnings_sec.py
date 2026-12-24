@@ -12,6 +12,7 @@ Log lines starting ESC hold the proposed rows (gzip + base64), so exactly what w
 import base64
 import gzip
 import html
+import os
 import random
 import re
 import sys
@@ -27,7 +28,8 @@ from . import earnings_backfill as B
 from . import earnings_coverage as E
 from .report import Report
 
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; report-date-check/1.0)", "Accept-Encoding": "gzip, deflate"}
+# SEC asks automated clients for a contact address: the repository secret SEC_CONTACT, never written in the code or printed.
+HEADERS = {"User-Agent": f"report-date-check {os.environ.get('SEC_CONTACT', '').strip()}".strip(), "Accept-Encoding": "gzip, deflate"}
 APART = 40                       # days: closer to a known report = the same report, or a preliminary notice
 MAX_6K = 250                     # 6-Ks read per stock
 FOREIGN_CHECK = ["ASML", "TSM", "NVO", "SAP", "SHEL", "AZN", "NVS", "BABA", "SONY", "TTE", "INFY", "SHOP", "SPOT", "ERIC"]
@@ -173,8 +175,11 @@ def accuracy(found, stored, a, b):
 
 def main(argv, ciks=cik_map, fil=filings, read=read_page):
     from google.cloud import bigquery
-    client = bigquery.Client(project=C.PROJECT)
     rep = Report()
+    if ciks is cik_map and "@" not in HEADERS["User-Agent"]:
+        rep.error("The repository secret SEC_CONTACT (an email address) is not set; SEC refuses requests without one.")
+        return 1
+    client = bigquery.Client(project=C.PROJECT)
     today = pd.Timestamp.now(tz=NY).tz_localize(None).normalize()
     prof_all, earn, bars = E.load(client, today)
     prof = E.listed(prof_all)
