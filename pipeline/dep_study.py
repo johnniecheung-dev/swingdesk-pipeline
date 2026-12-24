@@ -1,0 +1,266 @@
+"""Read-only study: delayed EP (DEP), a breakout from a tight base after a big gap on huge volume.
+
+  python -m pipeline.dep_study [YEARS] [END]     YEARS of signals (default 1); END = last signal day
+                                                 (blank = today). Nothing is written anywhere.
+
+All numbers below were fixed BEFORE the study was run (2026-12-24). Do not tune them on the same data.
+
+Gap day (every stock in company_profile, not only the watchlist):
+  open 10% to 200% above the previous close; close also ≥ 10% above it; volume ≥ 3 × its prior 50-day
+  average; close ≥ $5; at least $20M traded that day.
+
+Base, checked at each close from 5 to 30 trading days after the gap day (until the next gap day):
+  held   no close since the gap day has given back more than half of the gap
+         (gap = previous close → gap-day open), and today's close ≥ EMA20
+  alive  5-day average daily range ≥ 1.5% of price (leaves out takeover targets pinned at the bid)
+  tight  5-day high − low ≤ 2.5 × the 50-day ATR
+  dry    5-day average volume ≤ 40% of the gap day's volume
+
+Entries, each the FIRST trigger per gap only (a second try after a failed breakout is not tested):
+  DEP     held + alive + tight + dry; buy-stop next day at the 5-day high (or the open, if above)
+  DEP-V   the same base yesterday, then a close above its 5-day high on volume ≥ 1.5 × the base's
+          5-day average; buy the next open
+  LOOSE   yardstick: held + alive only, same buy-stop. Shows whether tight + dry add anything
+  EP      yardstick: buy the open of the day after the gap day (daily bars can't test an entry on
+          the gap day itself)
+Stop: the base's 5-day low; for EP the gap-day low. Exits A and B are those of lp_design:
+  A  stop, else the close on the 20th day     B  stop until +1R, then also a close below EMA10; max 60 days
+Before costs and slippage.
+
+Pass bar (fixed in advance): with exit B, DEP has ≥ 30 finished trades, a positive average R that stays
+positive without its best 3 trades, and a higher average R than both LOOSE and EP.
+"""
+import sys
+
+import numpy as np
+import pandas as pd
+
+from . import config as C
+from . import history as H
+from . import watchlist as W
+from .lp_design import _f, run_exits
+from .report import Report
+
+DESIGNS = ["DEP", "DEP-V", "LOOSE", "EP"]
+PLANS = ["A", "B"]
+GAP_MIN, GAP_MAX = 0.10, 2.00
+GAP_VOL = 3.0
+MIN_PRICE = 5.0
+MIN_GAP_DOLLARS = 20e6
+FIRST_BAR, LAST_BAR = 5, 30
+HOLD_FRAC = 0.5
+MIN_RANGE_PCT = 1.5
+TIGHT_ATR = 2.5
+DRY_FRAC = 0.40
+BREAK_VOL = 1.5
+MIN_TRADES = 30
+
+
+def gap_days(d):
+    """True on gap days. d needs open, close, volume, sorted by date."""
+    prev = d["close"].shift(1)
+    vavg = d["volume"].shift(1).rolling(50, min_periods=50).mean()
+    gap = d["open"] / prev - 1
+    return ((gap >= GAP_MIN) & (gap <= GAP_MAX) & (d["close"] >= prev * (1 + GAP_MIN))
+            & (d["volume"] >= GAP_VOL * vavg) & (vavg > 0) & (d["close"] >= MIN_PRICE)
+            & (d["close"] * d["volume"] >= MIN_GAP_DOLLARS)).to_numpy(bool)
+
+
+def ticker_rows(cd, ticker, first_day, last_day, spy):
+    """(trades, gaps) of one ticker. A trade's 'date' is its signal day (the close before the entry)."""
+    p = {k: cd[n].to_numpy(float) for k, n in
+         dict(o="open", h="high", l="low", c="close", v="volume", e10="EMA10", e20="EMA20").items()}
+    o, h, l, c, v = (p[k] for k in "ohlcv")
+    hi5 = cd["high"].rolling(5).max().to_numpy(float)
+    lo5 = cd["low"].rolling(5).min().to_numpy(float)
+    v5 = cd["volume"].rolling(5).mean().to_numpy(float)
+    rng5 = ((cd["high"] - cd["low"]) / cd["close"] * 100).rolling(5).mean().to_numpy(float)
+    atr50 = cd["TR"].rolling(50, min_periods=50).mean().to_numpy(float)
+    rs, wl, dates = cd[W.RS_COL].to_numpy(float), cd["qualified"].to_numpy(bool), cd["date"]
+    n = len(cd)
+    in_range = ((dates >= first_day) & (dates <= last_day)).to_numpy(bool)
+    trades, gaps = [], []
+    g_idx = np.flatnonzero(gap_days(cd))
+
+    def add(design, g, i, e, s):
+        """Signal on bar i, entry on bar i+1 at e, stop s. False = no trade."""
+        if not (in_range[i] and np.isfinite(e) and np.isfinite(s) and 0 < s < e):
+            return False
+        j = i + 1
+        r = {"design": design, "ticker": ticker, "gap_date": dates.iat[g].date(),
+             "before_gap": dates.iat[g - 1].date(), "date": dates.iat[i].date(),
+             "bars": j - g, "gap_pct": (o[g] / c[g - 1] - 1) * 100, "entry": e, "stop": s,
+             "risk_pct": (e - s) / e * 100, "rs": rs[i], "on_list": bool(wl[i])}
+        r.update(run_exits(p, j, e, s))
+        k = r["A_days"]
+        r["spy_pct"] = np.nan
+        if np.isfinite(k):
+            d0, d1 = dates.iat[j], dates.iat[j + int(k) - 1]
+            if d0 in spy.index and d1 in spy.index:
+                r["spy_pct"] = (spy.at[d1, "close"] / spy.at[d0, "open"] - 1) * 100
+        trades.append(r)
+        return True
+
+    for gi, g in enumerate(g_idx):
+        nxt = g_idx[gi + 1] if gi + 1 < len(g_idx) else n
+        if g + 1 < n:
+            add("EP", g, g, o[g + 1], l[g])
+        floor = c[g - 1] + HOLD_FRAC * (o[g] - c[g - 1])
+        seen = dict(held=False, tight=False, base=False)
+        done, prev_base = set(), False
+        for i in range(g + 1, min(g + LAST_BAR + 1, nxt)):
+            if c[i] < floor:
+                break
+            if i < g + FIRST_BAR:
+                continue
+            loose = c[i] >= p["e20"][i] and rng5[i] >= MIN_RANGE_PCT
+            tight = loose and hi5[i] - lo5[i] <= TIGHT_ATR * atr50[i]
+            base = tight and v5[i] <= DRY_FRAC * v[g]
+            seen["held"] |= bool(loose)
+            seen["tight"] |= bool(tight)
+            seen["base"] |= bool(base)
+            if i + 1 < n:
+                if h[i + 1] > hi5[i]:
+                    e = max(o[i + 1], hi5[i])
+                    for name, ok in (("LOOSE", loose), ("DEP", base)):
+                        if ok and name not in done:
+                            done.add(name)
+                            add(name, g, i, e, lo5[i])
+                if ("DEP-V" not in done and prev_base and c[i] > hi5[i - 1]
+                        and v[i] >= BREAK_VOL * v5[i - 1]):
+                    done.add("DEP-V")
+                    add("DEP-V", g, i, o[i + 1], lo5[i - 1])
+            prev_base = base
+        if in_range[g]:
+            gaps.append({"ticker": ticker, "date": dates.iat[g].date(), **seen, "trig": "DEP" in done,
+                         "young": g + LAST_BAR >= n})
+    return trades, gaps
+
+
+def compute(df, first_day, last_day):
+    df = df.copy()
+    df["date"] = pd.to_datetime(df["date"])
+    for col in ["close", "high", "low", "open", "rs_rating", "rs_rating_3m", "volume", "rs_change_20d_pct"]:
+        if col in df:
+            df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
+    spy = (df[df["ticker"] == C.RS_LINE_BENCHMARK].drop_duplicates("date").set_index("date")
+           .sort_index()[["open", "close"]])
+    if spy.empty:
+        raise RuntimeError(f"Benchmark {C.RS_LINE_BENCHMARK} not found")
+    trades, gaps = [], []
+    for ticker, data in df.groupby("ticker", sort=True):
+        if ticker == C.RS_LINE_BENCHMARK or len(data) < 60 or (data["sector"] == "Index").any():
+            continue
+        data = data.sort_values("date")
+        if not gap_days(data).any():
+            continue
+        t, g = ticker_rows(H.series(data, spy["close"]), ticker, first_day, last_day, spy)
+        trades += t
+        gaps += g
+    return pd.DataFrame(trades), pd.DataFrame(gaps)
+
+
+def stats(g, plan, months=None):
+    pct, R = g[f"{plan}_pct"].dropna(), g[f"{plan}_R"].dropna()
+    top3 = R.sort_values(ascending=False).iloc[3:]
+    out = {"per month": _f(len(g) / months, 1)} if months else {}
+    out.update({
+        "finished": len(pct), "avg %": _f(pct.mean(), 2, "%"), "median %": _f(pct.median(), 2, "%"),
+        "win": _f((pct > 0).mean() * 100 if len(pct) else np.nan, 0, "%"),
+        "avg R": _f(R.mean()), "median R": _f(R.median()), "avg R w/o best 3": _f(top3.mean()),
+        "risk %": _f(g["risk_pct"].median(), 1, "%"), "avg days": _f(g[f"{plan}_days"].mean(), 1)})
+    if plan == "A":
+        out["SPY avg %, same days"] = _f(g["spy_pct"].mean(), 2, "%")
+    return out
+
+
+def split_table(tr, col, plan="B", designs=("DEP", "LOOSE", "EP")):
+    return pd.DataFrame([{"design": d, col: k, **stats(g, plan)}
+                         for d in designs for k, g in tr[tr["design"] == d].groupby(col, observed=True)])
+
+
+def verdict(tr):
+    R = {d: tr[tr["design"] == d]["B_R"].dropna().sort_values(ascending=False) for d in DESIGNS}
+    dep = R["DEP"]
+    checks = [
+        (f"≥ {MIN_TRADES} finished trades", len(dep) >= MIN_TRADES, str(len(dep))),
+        ("average R above 0", dep.mean() > 0, _f(dep.mean())),
+        ("still above 0 without its best 3", dep.iloc[3:].mean() > 0, _f(dep.iloc[3:].mean())),
+        ("beats LOOSE", dep.mean() > R["LOOSE"].mean(), f"{_f(dep.mean())} vs {_f(R['LOOSE'].mean())}"),
+        ("beats EP", dep.mean() > R["EP"].mean(), f"{_f(dep.mean())} vs {_f(R['EP'].mean())}"),
+    ]
+    out = pd.DataFrame([{"check": a, "result": "pass" if ok else "FAIL", "value": val} for a, ok, val in checks])
+    return out, all(ok for _, ok, _ in checks)
+
+
+def main(argv):
+    from google.cloud import bigquery
+    client = bigquery.Client(project=C.PROJECT)
+    rep = Report()
+    years = float(argv[0]) if argv and str(argv[0]).strip() else 1.0
+    if not 0.5 <= years <= 10:
+        raise SystemExit(f"years must be between 0.5 and 10, got {years}")
+    now = pd.Timestamp.now(tz="America/New_York").tz_localize(None).normalize()
+    last_day = pd.Timestamp(argv[1]).normalize() if len(argv) > 1 and str(argv[1]).strip() else now
+    first_day = last_day - pd.DateOffset(months=int(round(years * 12)))
+    q_start = first_day - pd.Timedelta(days=H.WARMUP_DAYS)
+    q_end = min(now, last_day + pd.Timedelta(days=100))          # room for 60-day exits
+    df = client.query(W.query_sql(f"{q_start:%Y-%m-%d}", f"{q_end:%Y-%m-%d}")).to_dataframe()
+    tr, gaps = compute(df, first_day, last_day)
+    if tr.empty or gaps.empty:
+        rep.section("DEP study", ["No gap days or trades found."])
+        rep.write()
+        return 0
+
+    # earnings gap = a report on the gap day or after the previous day's close
+    try:
+        e = H.add_earnings(client, tr.drop(columns="date").rename(columns={"before_gap": "date"})
+                           [["ticker", "date"]].drop_duplicates())
+        nxt = {(t, d): x for t, d, x in zip(e["ticker"], e["date"], e["earnings"])}
+        tr["catalyst"] = ["earnings" if pd.notna(nxt.get((t, b))) and nxt[(t, b)] <= g else "other / unknown"
+                          for t, b, g in zip(tr["ticker"], tr["before_gap"], tr["gap_date"])]
+    except Exception as ex:
+        rep.warning(f"Earnings lookup failed: {ex}")
+        tr["catalyst"] = "lookup failed"
+
+    months = years * 12
+    tr["RS on signal day"] = np.select([tr["rs"].isna(), tr["rs"] >= C.RS_THRESHOLD, tr["rs"] >= 80],
+                                       ["none", f"≥ {C.RS_THRESHOLD}", f"80–{C.RS_THRESHOLD - 1}"], "< 80")
+    tr["on watchlist"] = np.where(tr["on_list"], "yes", "no")
+    tr["days after gap"] = pd.cut(tr["bars"], [0, 5, 10, 20, 99], labels=["1–5", "6–10", "11–20", "21+"])
+    tr["month"] = pd.to_datetime(tr["date"]).dt.strftime("%Y-%m")
+
+    v, passed = verdict(tr)
+    rep.section("DEP study", [
+        f"Signals {first_day.date()} → {last_day.date()}; {len(gaps):,} gap days in {gaps['ticker'].nunique():,} "
+        f"stocks; {len(df):,} price rows incl. warm-up.",
+        "Rules and pass bar are fixed in pipeline/dep_study.py. Before costs and slippage. Trades whose exit "
+        "isn't known yet are left out of the results.",
+        f"Verdict: {'PASSED' if passed else 'DID NOT PASS'} the pass bar. One year is one market: treat either "
+        "result as a first look.",
+    ])
+    rep.table("Pass bar (DEP, exit B)", v)
+    old = gaps[~gaps["young"]]
+    rep.table("From gap to trade (gaps with their full 30 days behind them)", pd.DataFrame(
+        [{"stage": a, "gaps": int(x), "share": _f(x / max(len(old), 1) * 100, 0, "%")} for a, x in [
+            ("gap days", len(old)), ("held at least half the gap, above EMA20", old["held"].sum()),
+            ("… and got tight", old["tight"].sum()), ("… and volume dried up (full DEP base)", old["base"].sum()),
+            ("DEP triggered", old["trig"].sum())]]))
+    for plan in PLANS:
+        rep.table(f"Results, exit {plan}", pd.DataFrame(
+            [{"design": d, **stats(tr[tr["design"] == d], plan, months)} for d in DESIGNS]))
+    for col in ("on watchlist", "RS on signal day", "catalyst", "days after gap"):
+        rep.table(f"Exit B by {col}", split_table(tr, col), max_rows=40)
+    rep.table("DEP by signal month, exit B", split_table(tr, "month", designs=("DEP",)), max_rows=60)
+    t = tr[tr["design"] == "DEP"].sort_values("date")
+    rep.table("Every DEP trade", pd.DataFrame({
+        "ticker": t["ticker"], "gap day": t["gap_date"], "gap": t["gap_pct"].map(lambda x: _f(x, 0, "%")),
+        "signal": t["date"], "bars": t["bars"], "entry": t["entry"].map(_f), "stop": t["stop"].map(_f),
+        "RS": t["rs"].map(lambda x: _f(x, 0)), "list": t["on watchlist"], "catalyst": t["catalyst"],
+        "A R": t["A_R"].map(_f), "B R": t["B_R"].map(_f)}), max_rows=400)
+    rep.write()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
