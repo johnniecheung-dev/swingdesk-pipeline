@@ -510,7 +510,7 @@ function renderStock() {
         if (ld.has(i)) g += `<circle cx="${X(i)}" cy="${Y(C.rsl[i])}" r="4" fill="var(--s5)" stroke="var(--surface)" stroke-width="1.5"/>`;
         else if (nh.has(i)) g += `<circle cx="${X(i)}" cy="${Y(C.rsl[i])}" r="3" fill="var(--s6)" stroke="var(--surface)" stroke-width="1"/>`;
       }
-      for (const i of C.rcx) if (i >= S && C.rse[i] != null) g += `<path d="M${X(i)},${Y(C.rse[i]) + 3} l-4,7 h8 z" fill="var(--surface)" stroke="var(--s1)" stroke-width="1.2"/>`;
+      for (const i of C.rcx) if (i >= S && i < N && C.rse[i] != null) g += `<path d="M${X(i)},${Y(C.rse[i]) + 3} l-4,7 h8 z" fill="var(--surface)" stroke="var(--s1)" stroke-width="1.2"/>`;
     }
     if (p.id === 'atrx') {
       const ss = new Set(C.ss);
