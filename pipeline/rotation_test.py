@@ -212,6 +212,11 @@ def main(argv):
     spy = m["close"][C.REFERENCE_TICKER].iloc[ps[0][0]:]
     spy = spy / spy.iloc[0]
 
+    print("CURVE_CSV_BEGIN\ndate,SPY,EW,ORIGINAL,SMOOTH")
+    for d in spy.index:
+        print(f"{d:%Y-%m-%d},{spy[d]:.5f}," + ",".join(f"{eqs[k][d]:.5f}" for k in ["EW", "ORIGINAL", "SMOOTH"]))
+    print("CURVE_CSV_END")
+
     rep = Report()
     lines, verdicts = [], []
     for k in ["ORIGINAL", "SMOOTH"]:
