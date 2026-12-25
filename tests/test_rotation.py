@@ -84,5 +84,6 @@ import google.cloud  # noqa: E402
 fake = types.ModuleType("google.cloud.bigquery"); fake.Client = Client
 sys.modules["google.cloud.bigquery"] = fake; google.cloud.bigquery = fake
 assert R.main([]) == 0
+assert R.main(["drawdown"]) == 0                                     # also checks the P&L adds up
 assert not any(w in q.upper() for q in queries for w in ("INSERT ", "MERGE ", "UPDATE ", "DELETE ", "CREATE "))
 print("ROTATION CHECKS PASSED")

@@ -1,6 +1,7 @@
 """Read-only: monthly RS rotation (top 30 stocks), 2015 → today, against an equal-weight portfolio.
 
-  python -m pipeline.rotation_test          Nothing is written anywhere.
+  python -m pipeline.rotation_test            Nothing is written anywhere.
+  python -m pipeline.rotation_test drawdown   only ORIGINAL's max drawdown, stock by stock
 
 All rules and the pass bar were fixed BEFORE the first run (agreed with the owner 2026-12-25).
 
@@ -146,6 +147,58 @@ def random_ties(m, sector, exclude, runs=200, seed=1):
     return growth ** (1 / years) - 1
 
 
+def stock_pnl(m, sector, kind, exclude, eq, top, low, cost=COST):
+    """Each stock's profit or loss between the closes of `top` and `low`, in units of the account's
+    start value, and the days it was held. The profits add up to eq[low] - eq[top]."""
+    cal, out = m["close"].index, []
+    for r, a, b in periods(cal):
+        if cal[b] <= top or cal[a] > low:
+            continue
+        w = weights(candidates(m, r, a, sector, exclude), kind)
+        o = m["open"].iloc[a].reindex(w.index)
+        w, o = w[o.notna()], o[o.notna()]
+        px = m["close"].iloc[a:b + 1][w.index].copy()
+        px.iloc[0] = px.iloc[0].fillna(o)
+        val = eq.iloc[eq.index.get_loc(cal[r])] * w * (1 - cost) * (px.ffill() / o)
+        val.iloc[-1] *= 1 - cost
+        cost_in = eq[cal[r]] * w
+        start = val.loc[top] if cal[a] <= top else cost_in
+        end = val.loc[min(low, cal[b])]
+        out.append(pd.DataFrame({"ticker": w.index, "pnl": (end - start).values, "month": f"{cal[a]:%Y-%m}",
+                                 "price_ret": (px.ffill().loc[min(low, cal[b])] /
+                                               (px.ffill().loc[top] if cal[a] <= top else o) - 1).values}))
+    return pd.concat(out, ignore_index=True)
+
+
+def drawdown_report(m, sector, base):
+    eq, _, _ = simulate(m, sector, "ORIGINAL", base)
+    dd, top, low = drawdown(eq)
+    p = stock_pnl(m, sector, "ORIGINAL", base, eq, top, low)
+    total = eq[low] - eq[top]
+    if abs(p["pnl"].sum() - total) > 1e-9:
+        raise RuntimeError(f"stock P&L {p['pnl'].sum()} does not add up to the account's {total}")
+    g = p.groupby("ticker").agg(pnl=("pnl", "sum"), months=("month", "count"), held=("month", " ".join),
+                                worst_month=("price_ret", "min")).sort_values("pnl")
+    rep = Report()
+    rep.section("ORIGINAL's max drawdown, stock by stock", [
+        f"{top:%Y-%m-%d} → {low:%Y-%m-%d}: {pct(dd)}; $100k account ${eq[top] * 100:,.1f}k → ${eq[low] * 100:,.1f}k.",
+        f"{len(g)} stocks held, {(g['pnl'] < 0).sum()} lost money; losses ${g.pnl[g.pnl < 0].sum() * 100:,.1f}k, "
+        f"gains ${g.pnl[g.pnl > 0].sum() * 100:,.1f}k; worst 10 together ${g.pnl.head(10).sum() * 100:,.1f}k."])
+    t = g.head(20).reset_index()
+    t["sector"] = [sector.get(x, "") for x in t["ticker"]]
+    t["pnl"], t["worst_month"] = [f"${x * 1e5:,.0f}" for x in t["pnl"]], t["worst_month"].map(pct)
+    rep.table("Biggest losers", t)
+    bm = p.groupby("month")["pnl"].sum()
+    rep.table("By month", pd.DataFrame({"month": bm.index, "pnl": [f"${x * 1e5:,.0f}" for x in bm]}))
+    names = list(g.index[:10])
+    print("DD_CSV_BEGIN\ndate," + ",".join(names))
+    for d, r in m["close"].loc[top - pd.Timedelta(days=90):low + pd.Timedelta(days=90), names].iterrows():
+        print(f"{d:%Y-%m-%d}," + ",".join("" if pd.isna(x) else f"{x:.4f}" for x in r))
+    print("DD_CSV_END")
+    rep.write()
+    return 0
+
+
 # ── measures ─────────────────────────────────────────────────────────────
 def cagr(eq):
     return (eq.iloc[-1] / eq.iloc[0]) ** (365.25 / (eq.index[-1] - eq.index[0]).days) - 1
@@ -205,6 +258,9 @@ def main(argv):
     ps = periods(cal)
     index_like = [t for t in m["close"].columns if sector.get(t) == "Index"] + list(C.BREADTH_EXCLUDE)
     base = set(index_like) | set(OLD_NAMES) | set(HINDSIGHT)
+
+    if argv and argv[0].strip() == "drawdown":
+        return drawdown_report(m, sector, base)
 
     eqs, trades, held = {}, {}, {}
     for k in ["ORIGINAL", "SMOOTH", "EW"]:
