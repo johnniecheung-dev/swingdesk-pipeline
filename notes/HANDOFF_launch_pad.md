@@ -3,7 +3,11 @@
 Context for a new working session. Read this first, then the code it points to.
 
 **Status (23 Dec 2026): the LP work is finished. The owner decided to keep the live LP rule as it is
-and not to tweak it further.** See "Owner's Colab backtest" at the end for the final results.
+and not to tweak it further.**
+
+**Update (25 Dec 2026): the LP base is now 10.5% a year, not 12.2%** (earnings dates and duplicate
+tickers fixed). EPR was tested as a strategy and closed. See "25 Dec 2026: clean LP base, EPR and
+market filters" at the end; it replaces the older numbers.
 
 ## The project in one paragraph
 
@@ -150,6 +154,9 @@ None passed.
 
 ## Owner's Colab backtest (Dec 2026): robust, but about level with SPY
 
+> **Numbers in this section are out of date.** They were run before the 24 Dec earnings-date fix and with
+> two companies stored twice. The clean LP base is 10.5% a year, max drawdown −31.7% (next section).
+
 The owner's own Colab backtest (not in this repo) uses the **same LP rule and settings** as the live
 watchlist, plus their own filters and exits. It was reviewed, corrected and stress-tested here.
 
@@ -252,3 +259,74 @@ years; running both together was not tested, and would need its own pass bar fir
 - `regime-history`: daily breadth regime from a start date. The full list is in the log.
 - `yahoo-probe`: the raw Yahoo bars for given tickers.
 
+## 25 Dec 2026: clean LP base, EPR and market filters
+
+All runs are the owner's Colab scripts, Mar 2015 – Dec 2026, `REALISTIC_FILLS = True`, breadth ≥ 55% on,
+regime filter "SPY > SMA200 or VIX ≤ 22" on, unless stated. SPY: 13.1% a year on price, max drawdown −33.7%.
+
+### Why the LP base moved from 12.2% to 10.5%
+
+| LP run | CAGR | Max DD | 2015–2020 / 2021–2026, a year |
+|---|---|---|---|
+| Old earnings dates (23 Dec) | 12.2% | −31.6% | 18.1% / 6.1% |
+| New earnings dates | 11.0% | −33.1% | 15.3% / 6.4% |
+| **New dates, no duplicate tickers = clean base** | **10.5%** | **−31.7%** | **14.8% / 5.9%** |
+
+- **Earnings dates (proven).** On 24 Dec, 3,131 missing report dates were added to `historical_earnings`
+  (1,549 from 2015 on, 94 stocks). Taking them out again gave 12.17%, with every year 2015–2025 equal to the
+  old table. The old result sometimes held stocks through reports it did not know about.
+- **Duplicate tickers.** IAC = PPLI and GLPG = LKFT have the same price history. The old names (IAC, GLPG)
+  are already `delisted` in `company_profile`; in the scripts use
+  `EXCLUDE_LIST = ["SPY", "QQQ", "VIX", "IAC", "GLPG"]`. Check for new pairs each time the CSV is rebuilt.
+- PPLI has only 25 earnings dates (probably none before mid-2020). Left as is.
+- Clean base by year: 2015 4.3, 2016 8.4, 2017 22.9, 2018 10.8, 2019 12.3, 2020 32.3, 2021 −2.6,
+  2022 −17.7, 2023 18.8, 2024 3.9, 2025 29.2, 2026 10.3 (%). Win rate 43.4%, payoff 1.72×.
+
+**These results are fragile.** Five fewer trades in the log moved the CAGR by 0.5 points; one changed trade
+shifts which stocks fill the 10 slots afterwards. Differences of 1–2 points between versions are not evidence.
+The older LP sensitivity runs (RS, stop, breadth off, breakout) used the old dates and were not repeated.
+
+### EPR as a strategy: failed, closed
+
+Signal quality, 24 months to 24 Dec 2026 (2,016 signals): 20-day average 3.76% against 3.69% for any watchlist
+day. Against other watchlist stocks on the same dates: −0.25 points (95% range −1.4 to +0.8). The December
+`lp-study` runs show the same for 2016–2026. No edge from the signal itself.
+
+Portfolio runs. Pass bar, set beforehand: CAGR above SPY, drawdown no deeper than SPY's, better than LP in
+both halves. All failed.
+
+| EPR version | CAGR | Max DD | 2015–2020 / 2021–2026, a year |
+|---|---|---|---|
+| Own exit (−15% stop, 30 bars), chandelier on | 8.4% | −34.7% | 11.5% / 5.3% |
+| Own exit, chandelier off | 6.8% | −36.1% | 8.2% / 5.3% |
+| LP filters and LP exit | 10.4% | −30.2% | 13.1% / 7.6% |
+| LP filters and LP exit, regime filter off | 10.7% | −32.6% | 15.3% / 6.2% |
+
+- These used the new earnings dates but still had the duplicate tickers (3 extra trades per log).
+- With LP's filters and exit, EPR is level with the clean LP base. As with the breakout test, the entry signal
+  makes almost no difference.
+- EPR stays on the watchlist as a marker only.
+
+### Market filters on LP
+
+New earnings dates, duplicates still in, so compare with 11.0% / −33.1%:
+
+| Change | CAGR | Max DD | 2022 |
+|---|---|---|---|
+| None (SPY regime filter) | 11.0% | −33.1% | −18.5% |
+| Regime filter off | 10.7% | −34.1% | −18.0% |
+| QQQ instead of SPY | 9.9% | −35.3% | −15.3% |
+| Half-size positions when SPY < SMA200 | 9.1% | −33.9% | −14.2% |
+
+- QQQ and half size failed the bars set beforehand. Both are off; the SPY filter stays on.
+- **2022:** breadth was ≥ 55% on 74 of 251 days, 51 of them in Aug, Nov and Dec, mostly in rallies that failed.
+  Pausing after failed setups would have hurt (LP did better after weak spells in both `lp-study` periods), and
+  a shrinking watchlist was not a consistent warning.
+- Script 3's "FILTER FAILURES DURING DRAWDOWN" count is wrong (rows are renumbered first). Ignore it.
+
+### Decisions
+
+- Use 10.5% as the LP base. LP trails SPY by about 2.6 points a year, before SPY's dividends.
+- No more filter or entry-signal tests on these years.
+- Only suggested next test, not built: run LP about 200 times, each skipping a random 5% of trades, to see the
+  realistic range of results.
