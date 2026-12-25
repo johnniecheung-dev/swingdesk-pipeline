@@ -177,6 +177,8 @@ def fetch_days(ticker, start, days, today_ny, drop_today):
         if not df.empty:
             frames.append(df[(df["date"] >= a) & (df["date"] < b)])
     out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    if err is None and (out.empty or days[-1] not in set(out["date"])):
+        err = f"no price for {days[-1].date()} (Yahoo sent another day)"   # never missing without a reason
     out.attrs["blank_dates"] = blanks
     return out, splits, err
 

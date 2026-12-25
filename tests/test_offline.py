@@ -164,10 +164,25 @@ assert got["OLD"] == ["2026-12-21"] and r.failed == {"OLD": D.BLANK_REASON} and 
 assert not r.prices.duplicated(["ticker", "date"]).any()
 r, got = night("2026-12-22", {("*", "2026-12-22"): D.BLANK_REASON})     # latest day blank for all: the run must stop
 assert r.success_rate == 0 and r.latest_date == pd.Timestamp("2026-12-22")
-r, got = night("2026-12-25", {})                                   # 5 days missing: older days together, latest alone
-assert [d for t, d in calls if t == "OLD"][-1] == ["2026-12-25"] and len([1 for t, _ in calls if t == "OLD"]) == 2 and len(got["OLD"]) == 5
+r, got = night("2026-12-24", {})                                   # 4 days missing: older days together, latest alone
+assert [d for t, d in calls if t == "OLD"][-1] == ["2026-12-24"] and len([1 for t, _ in calls if t == "OLD"]) == 2 and len(got["OLD"]) == 4
 assert night("2026-12-20", {})[0].status == "no_new_day" and not calls      # weekend
 assert night("2026-12-21", {("*", "2026-12-21"): "no data"})[0].status == "no_new_day"   # holiday
+# Yahoo answers with a bar of another day: the ticker is retried, counted as failed and named
+def other_day(t, start_ts, end_ts, today, drop):
+    df, sp, e = fake_day(t, start_ts, end_ts, today, drop)
+    if t == "OLD" and str(df["date"].iloc[-1].date()) == wrong_day:
+        df["date"] = pd.Timestamp("2026-12-18")
+    return df, sp, e
+D.fetch_ticker = other_day
+wrong_day = "2026-12-21"
+r, got = night("2026-12-21", {})
+assert "OLD" not in got and list(r.failed) == ["OLD"] and "no price for 2026-12-21" in r.failed["OLD"], r.failed
+assert len([1 for t, _ in calls if t == "OLD"]) == 2 and r.n_ok == 4 and r.success_rate == 0.8
+wrong_day = "2026-12-22"                                            # ... on the latest of two missed days
+r, got = night("2026-12-22", {})
+assert got["OLD"] == ["2026-12-21"] and list(r.failed) == ["OLD"] and r.n_ok == 4
+D.fetch_ticker = fake_day
 print("CATCH-UP CHECKS PASSED")
 print("ALL OFFLINE CHECKS PASSED")
 
