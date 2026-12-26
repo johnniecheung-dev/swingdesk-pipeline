@@ -48,7 +48,7 @@ mine = json.loads(js[len("window.WL="):].rstrip().rstrip(";"))
 assert set(mine) == set(refd), (set(mine), set(refd))
 assert set(mine["rows"][0]) == set(refd["rows"][0]), set(mine["rows"][0]) ^ set(refd["rows"][0])
 rc = next(iter(refd["charts"].values())); mc = next(iter(mine["charts"].values()))
-assert set(mc) == set(rc), set(mc) ^ set(rc)
+assert set(mc) == set(rc) | {"tstop", "tx"}, set(mc) ^ set(rc)
 print("watchlist format matches the live file; chart bars:", len(mc["d"]), "(live:", len(rc["d"]), ")")
 os.makedirs("/tmp/claude-0/s/971064817201/scratchpad/site_test", exist_ok=True)
 open("/tmp/claude-0/s/971064817201/scratchpad/site_test/watchlist_data.js", "w").write(js)
@@ -200,7 +200,8 @@ last = hrows[hrows["date"] == check.date()]
 live_set, hist_set = {r["Ticker"] for r in rows}, set(last["ticker"])
 print(f"history: {len(hrows):,} rows over {hrows['date'].nunique()} days; last day live={len(live_set)} rebuilt={len(hist_set)} overlap={len(live_set & hist_set)}")
 assert len(live_set & hist_set) >= 0.8 * len(live_set)
-files, n_charts = Hm.site_files(hrows, rows, check.strftime("%Y-%m-%d"), series_all)
+files, n_charts = Hm.site_files(hrows, rows, check.strftime("%Y-%m-%d"), series_all,
+                                names=dict.fromkeys(hrows["ticker"], "A Company"))
 for name, text in files.items():
     path = os.path.join("/tmp/claude-0/s/971064817201/scratchpad/site_test", name)
     os.makedirs(os.path.dirname(path), exist_ok=True); open(path, "w").write(text)
@@ -211,7 +212,7 @@ assert trend["dates"] == dates[::-1]
 assert sum(v[trend["dates"].index(dates[200])] for v in trend["sectors"].values()) == len(some["rows"])
 assert set(some["rows"][0]) == set(refd["rows"][0]) - set(), set(some["rows"][0]) ^ set(refd["rows"][0])
 ch = json.loads(next(v for k, v in files.items() if k.startswith("charts/")))
-assert set(ch) == set(rc), set(ch) ^ set(rc)
+assert set(ch) == set(rc) | {"tstop", "tx"}, set(ch) ^ set(rc)
 sizes = [len(v) for k, v in files.items() if k.startswith("charts/")]
 print(f"history files: {len(dates)} days, {n_charts} charts, avg chart {sum(sizes)/len(sizes)/1e3:.0f} KB")
 print("HISTORY CHECKS PASSED")

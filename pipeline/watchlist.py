@@ -206,6 +206,7 @@ def compute(df):
         cd["ATR"] = cd["TR"].rolling(window=C.ATR_PERIOD).mean()
         cd["ATR_PCT"] = cd["ATR"] / cd["close"] * 100
         cd["StopLoss"] = cd["high"].rolling(window=C.CHANDELIER_LOOKBACK).max() - C.ATR_MULTIPLIER * cd["ATR"]
+        cd["TrailStop"], cd["trail_exit"] = trail_stop(cd["close"], cd["StopLoss"], cd["EMA20"])
         if not (cd["ATR_PCT"].iloc[-1] >= C.ATR_PCT_MIN):
             continue
         cd["RSI"] = calc_RSI(cd["close"], 14)
@@ -277,6 +278,26 @@ def _idx(s):
     return [int(i) for i in np.flatnonzero(s.fillna(False).astype(bool).values)]
 
 
+def trail_stop(close, raw, ema20):
+    """Trailing stop that only moves up. raw = 22-day high - 3 x ATR (StopLoss).
+    Starts when the close is above both raw and EMA20, then keeps the highest raw so far. A close below it is an
+    exit: the stop is still given for that day, then stays empty until the start conditions are met again.
+    Returns (stop, exit) as arrays."""
+    close, raw, ema20 = (np.asarray(x, dtype=float) for x in (close, raw, ema20))
+    stop, out, cur = np.full(len(close), np.nan), np.zeros(len(close), dtype=bool), None
+    for i, (c, r, e) in enumerate(zip(close, raw, ema20)):
+        if cur is None:
+            if c > r and c > e:          # False while raw is still NaN
+                cur = stop[i] = r
+            continue
+        if r > cur:
+            cur = r
+        stop[i] = cur
+        if c < cur:
+            out[i], cur = True, None
+    return stop, out
+
+
 def _chart(p):
     ser = lambda col: [_sig5(v) for v in p[col].values]
     return {
@@ -284,13 +305,13 @@ def _chart(p):
         "o": ser("open"), "h": ser("high"), "l": ser("low"), "c": ser("close"),
         "v": [int(v) if pd.notna(v) else None for v in p["volume"].values],
         "e10": ser("EMA10"), "e20": ser("EMA20"), "s50": ser("SMA50"), "s200": ser("SMA200"),
-        "stop": ser("StopLoss"), "atrp": ser("ATR_PCT"), "rsi": ser("RSI"),
+        "stop": ser("StopLoss"), "tstop": ser("TrailStop"), "atrp": ser("ATR_PCT"), "rsi": ser("RSI"),
         "atrx": ser("SMA50_ATR_Multiple"), "d50": ser("Dist_SMA50_pct"), "d200": ser("Dist_SMA200_pct"),
         "rsl": ser("RS_Line"), "rse": ser("RS_Line_EMA21"), "rsr": ser(RS_COL),
         "lp": _idx(p["new_launch_pad"]), "epr": _idx(p["new_epr"]), "bf": _idx(p["new_bull_flag"]),
         "pp": _idx(p["new_pocket_pivot"]), "rnh": _idx(p["RS_Line_new_high"]),
         "rld": _idx(p["RS_Line_leads_price"]), "rcx": _idx(p["RS_Line_cross_above"]),
-        "ss": _idx(p["sweet_spot"]),
+        "ss": _idx(p["sweet_spot"]), "tx": _idx(p["trail_exit"]),
     }
 
 
