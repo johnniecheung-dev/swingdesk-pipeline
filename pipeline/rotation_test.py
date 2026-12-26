@@ -2,6 +2,7 @@
 
   python -m pipeline.rotation_test            Nothing is written anywhere.
   python -m pipeline.rotation_test drawdown   only ORIGINAL's max drawdown, stock by stock
+  python -m pipeline.rotation_test top50      only ORIGINAL with 50 slots against 30 (see TOP 50 below)
 
 All rules and the pass bar were fixed BEFORE the first run (agreed with the owner 2026-12-25).
 
@@ -23,7 +24,14 @@ All rules and the pass bar were fixed BEFORE the first run (agreed with the owne
 Pass bar, per version: at least 3 points a year above EQUAL-WEIGHT over the whole period AND in both
 2015–2020 and 2021–today; daily max drawdown no worse than −35%.
 Other rows and tables are information only and cannot turn a fail into a pass.
-Prices are not dividend-adjusted; SPY is price only.
+Prices are not dividend-adjusted; SPY and QQQ are price only.
+
+TOP 50 (fixed 2026-12-26, before its first run): the same rules with 50 slots of 1/50. It replaces 30 only
+if its max drawdown is at least 5 points smaller AND its CAGR is no more than 2 points lower. This compares
+two sizes; it cannot turn the failed pass bar above into a pass.
+KEEP rows (information only): the same picks, but a stock that stays on the list is kept, not sold and bought
+back. All trades are at the first open of the month: sell what dropped off, buy what is new, bring every
+holding back to an equal slot. Costs are charged only on what is traded.
 """
 import sys
 
@@ -37,6 +45,7 @@ TOP_N, RS_MIN, LIQ_MIN, COST = 30, 90, 8e6, 0.002
 SECTOR_MAX, WEIGHT_CAP = 6, 2 / TOP_N
 EDGE_MIN, DD_FLOOR = 0.03, -0.35
 FIRST_YEAR, SPLIT_YEAR = 2015, 2021
+DD_GAIN_MIN, CAGR_LOSS_MAX = 0.05, 0.02     # top 50 against top 30
 HINDSIGHT = ["GME", "RGC"]
 OLD_NAMES = ["IAC", "GLPG"]
 GONE = ["TWTR", "ATVI", "SIVB", "FRC", "SGEN", "SPLK", "ZEN", "HZNP"]
@@ -90,12 +99,12 @@ def candidates(m, r, a, sector, exclude, lookahead=False):
     return d if lookahead else d.drop_duplicates(["close", "volume"])
 
 
-def weights(d, kind):
+def weights(d, kind, top_n=TOP_N):
     if kind == "EW":
         return pd.Series(1 / len(d), index=d.index) if len(d) else pd.Series(dtype=float)
     d = d[d["rs"] >= RS_MIN]
     if kind == "ORIGINAL":
-        return pd.Series(1 / TOP_N, index=d.index[:TOP_N])
+        return pd.Series(1 / top_n, index=d.index[:top_n])
     d = d[d["vol"] > 0]
     d = d[d.groupby("sector").cumcount() < SECTOR_MAX].head(TOP_N)
     w = 1 / d["vol"]
@@ -103,14 +112,14 @@ def weights(d, kind):
 
 
 # ── simulation ───────────────────────────────────────────────────────────
-def simulate(m, sector, kind, exclude, cost=COST, lookahead=False):
+def simulate(m, sector, kind, exclude, cost=COST, lookahead=False, top_n=TOP_N):
     """Daily equity (starts at 1 on the first rank day), one row per trade, and names held per month."""
     cal = m["close"].index
     ps = periods(cal)
     eq, trades, held = {cal[ps[0][0]]: 1.0}, [], []
     v = 1.0
     for r, a, b in ps:
-        w = weights(candidates(m, r, a, sector, exclude, lookahead), kind)
+        w = weights(candidates(m, r, a, sector, exclude, lookahead), kind, top_n)
         o = m["open"].iloc[a].reindex(w.index)
         w, o = w[o.notna()], o[o.notna()]              # no bar on the buy day: the slot stays in cash
         held.append(len(w))
@@ -126,6 +135,31 @@ def simulate(m, sector, kind, exclude, cost=COST, lookahead=False):
                                     "contrib": (net * w).values}))
         v = float(day.iloc[-1])
     return pd.Series(eq).sort_index(), pd.concat(trades, ignore_index=True), held
+
+
+def simulate_keep(m, sector, exclude, cost=COST, top_n=TOP_N):
+    """Daily equity of the KEEP version, and the number of new names per month."""
+    cal, close = m["close"].index, m["close"].ffill()
+    ps = periods(cal)
+    eq, new = {cal[ps[0][0]]: 1.0}, []
+    cash, shares = 1.0, pd.Series(dtype=float)
+    for r, a, b in ps:
+        names = weights(candidates(m, r, a, sector, exclude), "ORIGINAL", top_n).index
+        names = names[m["open"].iloc[a].reindex(names).notna()]      # no bar on the buy day: slot stays in cash
+        both = shares.index.union(names)
+        price = m["open"].iloc[a].reindex(both).fillna(close.iloc[r].reindex(both))   # stopped: last close
+        cur = (shares.reindex(both) * price).fillna(0.0)
+        total = cash + cur.sum()
+        target = pd.Series(0.0, index=both)
+        target[names] = total / top_n
+        fee = cost * (target - cur).abs().sum()
+        target[names] = (total - fee) / top_n
+        cash = total - fee - target.sum()
+        new.append(len(names.difference(shares.index)))
+        shares = (target / price)[names]
+        day = cash + (close.iloc[a:b + 1][names] * shares).sum(axis=1)
+        eq.update(day.to_dict())
+    return pd.Series(eq).sort_index(), new
 
 
 def random_ties(m, sector, exclude, runs=200, seed=1):
@@ -246,6 +280,47 @@ def row(name, eq):
             "longest below high (days)": int(longest), "positive years": f"{(y > 0).sum()}/{len(y)}"}
 
 
+def better_size(eq30, eq50):
+    """The TOP 50 rule: (50 replaces 30?, drawdown points saved, CAGR points gained)."""
+    saved, gained = drawdown(eq50)[0] - drawdown(eq30)[0], cagr(eq50) - cagr(eq30)
+    return saved >= DD_GAIN_MIN and gained >= -CAGR_LOSS_MAX, saved, gained
+
+
+def top50_report(m, sector, base):
+    cal = m["close"].index
+    start = periods(cal)[0][0]
+    res = {n: simulate(m, sector, "ORIGINAL", base, top_n=n) for n in (30, 50)}
+    ok, saved, gained = better_size(res[30][0], res[50][0])
+    bench = {}
+    for t in ("SPY", "QQQ"):
+        if t in m["close"].columns:
+            x = m["close"][t].iloc[start:].ffill()
+            bench[t] = x / x.iloc[0]
+    rep = Report()
+    rep.section("Monthly RS rotation: top 50 against top 30", [
+        f"{cal[start + 1]:%Y-%m-%d} → {cal[-1]:%Y-%m-%d}. Rules: top of pipeline/rotation_test.py, fixed before the run.",
+        f"Max drawdown {saved * 100:+.1f} points smaller (needs ≥ +{DD_GAIN_MIN * 100:.0f}), CAGR {gained * 100:+.1f} "
+        f"points (needs ≥ −{CAGR_LOSS_MAX * 100:.0f}).",
+        f"Top 50 replaces top 30: {'YES' if ok else 'NO'}",
+        "Delisted stocks are missing from the data, so every rotation figure is flattered."])
+    rep.table("Results at 0.2% per side", pd.DataFrame(
+        [row(f"{t} buy & hold (price only)", x) for t, x in bench.items()]
+        + [row("Equal-weight, all liquid stocks", simulate(m, sector, "EW", base)[0])]
+        + [row(f"Top {n}", res[n][0]) for n in (30, 50)]
+        + [row(f"Top {n}, cost 0.5% per side", simulate(m, sector, "ORIGINAL", base, cost=0.005, top_n=n)[0])
+           for n in (30, 50)]))
+    keep = {(n, c): simulate_keep(m, sector, base, c, n) for n in (30, 50) for c in (COST, 0.005)}
+    rep.table("Information only: KEEP (hold what stays, resize monthly)", pd.DataFrame(
+        [row(f"Top {n}, cost {c:.1%} per side", keep[n, c][0]) for n, c in keep]))
+    yt = pd.DataFrame({**{t: yearly(x) for t, x in bench.items()}, **{f"Top {n}": yearly(res[n][0]) for n in (30, 50)},
+                       "Top 50 KEEP": yearly(keep[50, COST][0])})
+    rep.table("Return by year", yt.apply(lambda c: c.map(pct)).reset_index(names="year"), max_rows=30)
+    rep.section("Names held", [f"Top {n}: {np.mean(res[n][2]):.1f} on average, at least {min(res[n][2])}; "
+                                f"{np.mean(keep[n, COST][1][1:]):.1f} new names a month" for n in (30, 50)])
+    rep.write()
+    return 0
+
+
 def main(argv):
     from google.cloud import bigquery
     client = bigquery.Client(project=C.PROJECT)
@@ -261,6 +336,8 @@ def main(argv):
 
     if argv and argv[0].strip() == "drawdown":
         return drawdown_report(m, sector, base)
+    if argv and argv[0].strip() == "top50":
+        return top50_report(m, sector, base)
 
     eqs, trades, held = {}, {}, {}
     for k in ["ORIGINAL", "SMOOTH", "EW"]:

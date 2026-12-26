@@ -86,4 +86,49 @@ sys.modules["google.cloud.bigquery"] = fake; google.cloud.bigquery = fake
 assert R.main([]) == 0
 assert R.main(["drawdown"]) == 0                                     # also checks the P&L adds up
 assert not any(w in q.upper() for q in queries for w in ("INSERT ", "MERGE ", "UPDATE ", "DELETE ", "CREATE "))
+# top 50: 50 equal slots, 30 unchanged, same rule as written, and the report runs
+b50 = R.simulate(m, sector, "ORIGINAL", base, top_n=50)
+w50 = R.weights(d, "ORIGINAL", 50)
+assert len(w50) == min(50, (d.rs >= R.RS_MIN).sum()) and np.allclose(w50, 1 / 50)
+assert list(w50.index[:30]) == list(wo.index)
+assert R.simulate(m, sector, "ORIGINAL", base, top_n=30)[0].equals(eq)
+ix = pd.to_datetime(["2015-01-01", "2016-01-01", "2017-01-01"])
+flat = lambda low, end: pd.Series([1.0, low, end], index=ix)
+assert R.better_size(flat(.5, 1.5), flat(.6, 1.5))[0] and not R.better_size(flat(.5, 1.5), flat(.52, 1.5))[0]
+assert not R.better_size(flat(.5, 1.5), flat(.6, 1.2))[0]
+assert R.main(["top50"]) == 0
+
+# KEEP at no cost against a plain loop, first open to first open; costs only lower it; no look-ahead
+ek, new = R.simulate_keep(m, sector, base, 0.0, 50)
+last_close, v = m["close"].ffill(), 1.0
+for (r, a, b), nxt in zip(ps, ps[1:]):
+    w = R.weights(R.candidates(m, r, a, sector, base), "ORIGINAL", 50)
+    buy = m["open"].iloc[a][w.index].dropna()
+    sell = m["open"].iloc[nxt[1]][buy.index].fillna(last_close.iloc[b][buy.index])
+    c_end = last_close.iloc[b][buy.index]
+    at_close = v * (1 + ((c_end / buy - 1) / 50).sum())
+    assert abs(ek[cal[b]] / at_close - 1) < 1e-9
+    v *= 1 + ((sell / buy - 1) / 50).sum()
+kc = R.simulate_keep(m, sector, base, 0.005, 50)[0]
+assert ek.index.equals(eq.index) and (kc <= ek + 1e-12).all() and kc.iloc[-1] < ek.iloc[-1]
+assert 0 <= max(new[1:]) <= 50 and new[0] == len(R.weights(R.candidates(m, *ps[0][:2], sector, base), "ORIGINAL", 50))
+
+# KEEP when the list changes every month, with costs, against a loop that tracks each holding's value
+m3 = {k: v for k, v in m.items()}
+m3["rs_rating"] = pd.DataFrame(rng.integers(85, 100, m["close"].shape), index=cal, columns=m["close"].columns).astype(float)
+c3 = 0.004
+e3, n3 = R.simulate_keep(m3, sector, base, c3, 30)
+hold, spare = {}, 1.0                                                # ticker → value at the last close
+for r, a, b in ps:
+    pick = [t for t in R.weights(R.candidates(m3, r, a, sector, base), "ORIGINAL", 30).index
+            if np.isfinite(m["open"][t].iloc[a])]
+    now = {t: x * (m["open"][t].iloc[a] / last_close[t].iloc[r] if np.isfinite(m["open"][t].iloc[a]) else 1)
+           for t, x in hold.items()}
+    total = spare + sum(now.values())
+    fee = c3 * sum(abs((total / 30 if t in pick else 0) - now.get(t, 0)) for t in set(pick) | set(now))
+    slot = (total - fee) / 30
+    spare = total - fee - slot * len(pick)
+    hold = {t: slot * last_close[t].iloc[b] / m["open"][t].iloc[a] for t in pick}
+    assert abs(e3[cal[b]] / (spare + sum(hold.values())) - 1) < 1e-9
+assert min(n3[1:]) > 0 and e3.notna().all()
 print("ROTATION CHECKS PASSED")
