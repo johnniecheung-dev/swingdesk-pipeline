@@ -4,6 +4,8 @@
 The nightly run calls refresh(); the watchlist reads the table through latest() and for_watchlist().
 
 Columns: date (the trading day the figure belongs to), ticker, market_cap (US dollars), shares_outstanding.
+For companies with several share classes, shares_outstanding often covers one class only while market_cap covers the
+whole company (about 270 stocks on 2026-12-24), so don't work out one from the other.
 Yahoo only gives the current figure, so past days can't be filled in later: a missed night stays missing.
 A figure is kept only if its price is from the day being saved, so a late or daytime run can't save a wrong day.
 Saving a day again replaces that day only. Nothing is written when too few stocks have a figure.
