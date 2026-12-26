@@ -36,6 +36,7 @@ class Client:
     def query(self, sql):
         assert not any(w in sql.upper() for w in ("INSERT", "UPDATE ", "DELETE ", "DROP", "TRUNCATE"))
         self.d = (pd.DataFrame({"ticker": names, "company_name": names, "sector": "x", "industry": "y", "delisted": False}) if "company_name" in sql
+                  else pd.DataFrame({"n": [len(store["20261224"])], "t": [store["20261224"]["ticker"].nunique()], "s": [store["20261224"]["market_cap"].sum()]}) if "COUNT(DISTINCT" in sql
                   else pd.DataFrame({"d": [day]}) if "MAX(date)" in sql else pd.concat(store.values()))
         return self
     def to_dataframe(self): return self.d.copy()
@@ -43,7 +44,12 @@ class Client:
 
 c = Client()
 bigquery.Client = Client
-assert M.main(batch) == 0 and not store and not made                                  # trial writes nothing
+assert M.main([], batch) == 0 and not store and not made                              # trial writes nothing
+assert M.main(["write"], batch) == 0 and len(store["20261224"]) == 240                # one-off save
+limit = 190
+assert M.main(["write"], batch) == 1 and len(store["20261224"]) == 240                # too few: error, not saved
+limit = 240
+store.clear()
 lines, problem = M.refresh(c, pd.Timestamp(day), batch)
 assert problem is None and "240 of 250" in lines[0] and list(store) == ["20261224"] and len(store["20261224"]) == 240
 assert M.refresh(c, day, batch)[1] is None and len(store) == 1                        # same day again: replaced, not added

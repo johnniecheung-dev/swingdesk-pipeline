@@ -1,6 +1,7 @@
 """Market cap of every listed stock, one row per stock per trading day, from Yahoo → table market_cap_daily.
 
   python -m pipeline.market_cap          trial: fetch, check and report; nothing is written
+  python -m pipeline.market_cap write    also saves the last stored trading day, then reads it back to check
 The nightly run calls refresh(); the watchlist reads the table through latest() and for_watchlist().
 
 Columns: date (the trading day the figure belongs to), ticker, market_cap (US dollars), shares_outstanding.
@@ -123,16 +124,17 @@ def for_watchlist(client, since):
     return {} if t is None else {(str(r.date)[:10], r.ticker): int(r.market_cap) for r in t.itertuples()}
 
 
-def main(batch=quote_batch):
+def main(argv=(), batch=quote_batch):
     from google.cloud import bigquery
     client = bigquery.Client(project=C.PROJECT)
     rep = Report()
+    write = list(argv) == ["write"]
     day = pd.Timestamp(client.query(f"""SELECT MAX(date) AS d FROM `{C.PRICE_TABLE}`
         WHERE ticker = '{C.REFERENCE_TICKER}' AND date >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY)""")
                        .to_dataframe()["d"].iloc[0]).date()
     new, tickers, why = gather(client, day, batch)
     cap = new["market_cap"] / 1e9
-    rep.section("Market cap (trial, nothing written)", [
+    rep.section("Market cap" + ("" if write else " (trial, nothing written)"), [
         f"{len(new):,} of {len(tickers):,} listed stocks have a figure for {day}; "
         f"{int(new['shares_outstanding'].notna().sum()):,} also have shares outstanding."])
     rep.table("By size", pd.cut(cap, [0, 0.3, 2, 10, 200, 1e9], right=False,
@@ -146,11 +148,20 @@ def main(batch=quote_batch):
               show.assign(ratio=ratio.round(2))[(ratio - 1).abs() > 0.10], max_rows=60)
     miss = sorted(set(tickers) - set(new["ticker"]))
     rep.section(f"No figure ({len(miss)})", [", ".join(miss[:300])])
+    ok = True
     if why:
-        rep.warning(f"Would not be saved: {why}.")
+        rep.error(f"Not saved: {why}.") if write else rep.warning(f"Would not be saved: {why}.")
+        ok = not write
+    elif write:
+        save(client, new, day)
+        n = client.query(f"""SELECT COUNT(*) AS n, COUNT(DISTINCT ticker) AS t, SUM(market_cap) AS s
+                             FROM `{TABLE}` WHERE date = DATE '{day}'""").to_dataframe().iloc[0]
+        ok = int(n["n"]) == int(n["t"]) == len(new) and int(n["s"]) == int(new["market_cap"].sum())
+        rep.section("Written", [f"{'ok' if ok else 'FAILED'}: {TABLE} has {int(n['n']):,} rows for {day}, "
+                                f"{int(n['t']):,} different stocks; {len(new):,} were sent."])
     rep.write()
-    return 0
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
