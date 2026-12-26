@@ -19,7 +19,7 @@ import pandas as pd
 from google.cloud import bigquery
 
 from pipeline import config as C
-from pipeline import breadth, download, earnings_upcoming, history, splits, upload, watchlist
+from pipeline import breadth, download, earnings_upcoming, history, market_cap, splits, upload, watchlist
 from pipeline.report import Report
 
 
@@ -170,9 +170,17 @@ def main():
                 rep.warning(problem)
         upcoming = earnings_upcoming.stored_dates(client, today_ny)
 
+        # ── 3c. Market caps (a problem here never stops the run) ─────────
+        if not (args.no_write_bq or args.site_only):
+            lines, problem = market_cap.refresh(client, dl.latest_date)
+            rep.section("Market cap", lines)
+            if problem:
+                rep.warning(problem)
+        caps = market_cap.latest(client, b_sum["date"])
+
         # ── 4. Watchlist ─────────────────────────────────────────────────
         w_js, w_sum, w_rows = watchlist.run(client, end_date, set(dups["ticker"]) if not dups.empty else set(),
-                                            upcoming)
+                                            upcoming, caps)
         rep.section("Watchlist", [f"{k}: {v}" for k, v in w_sum.items()])
         if w_sum["earnings_missing"]:
             rep.warning("No upcoming earnings date found for: " + ", ".join(w_sum["earnings_missing"]))
@@ -203,7 +211,8 @@ def main():
             need = set(table_rows["ticker"]) | {r["Ticker"] for r in w_rows}
             prices, first_day = history.query_prices(client, day)
             _, series = history.compute_all(prices, first_day, only=need)
-        h_files, n_charts = history.site_files(table_rows, w_rows, w_sum["date"], series)
+        h_files, n_charts = history.site_files(table_rows, w_rows, w_sum["date"], series,
+                                               market_cap.for_watchlist(client, since))
         n_days = len(json.loads(h_files["history/dates.json"])["dates"])
         rep.section("Watchlist history files", [f"{n_days} days, {n_charts} stock charts."])
 

@@ -21,7 +21,8 @@ R.history = types.SimpleNamespace(save_live=lambda *a: 1, read_table=lambda *a: 
                                   compute_all=lambda *a, **k: (None, {}), site_files=lambda *a: ({"history/dates.json": '{"dates": []}'}, 0))
 
 
-def watch(client, end, dups, upcoming):
+def watch(client, end, dups, upcoming, caps):
+    assert caps == {"AAA": (5, day)}
     log["upcoming"] = upcoming
     return "js", {"date": day, "earnings_missing": []}, rows
 
@@ -32,11 +33,14 @@ R.write_site = lambda files: log.update(site=sorted(files))
 
 def go(*args, problem=None):
     log.clear()
+    R.market_cap = types.SimpleNamespace(refresh=lambda c, d: (log.update(caps=d), (["x"], problem))[1],
+                                         latest=lambda c, d: {"AAA": (5, day)}, for_watchlist=lambda c, s: {})
     R.earnings_upcoming = types.SimpleNamespace(
         refresh=lambda c: (log.update(refreshed=True), (["x"], problem))[1], stored_dates=lambda c, d: {"AAA": "2027-01-28"})
     sys.argv = ["run_daily.py", *args]
     code = R.main()
     assert code == 0 and log["site"] and log["upcoming"] == {"AAA": "2027-01-28"}, (args, code, log)
+    assert (log.get("caps") == pd.Timestamp(day)) == ("refreshed" in log)
     return "refreshed" in log
 
 

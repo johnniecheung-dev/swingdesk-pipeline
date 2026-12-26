@@ -341,9 +341,10 @@ def to_js(check_date, rows, charts, dup_tickers):
     return "window.WL=" + json.dumps(data, separators=(",", ":"), allow_nan=False) + ";\n"
 
 
-def run(client, end_date, dup_tickers=(), upcoming=None):
+def run(client, end_date, dup_tickers=(), upcoming=None, caps=None):
     """upcoming: {ticker: next earnings date} from the upcoming_earnings table, used for every row.
-    Stocks with a signal today that have none there are looked up at Yahoo, as before."""
+    Stocks with a signal today that have none there are looked up at Yahoo, as before.
+    caps: {ticker: (market cap, day it is from)} from the market_cap_daily table."""
     end = pd.Timestamp(end_date)
     start = end - pd.Timedelta(days=C.WL_QUERY_DAYS)
     df = client.query(query_sql(f"{start:%Y-%m-%d}", f"{end:%Y-%m-%d}")).to_dataframe()
@@ -357,8 +358,10 @@ def run(client, end_date, dup_tickers=(), upcoming=None):
         earn.update(found)
     for r in rows:
         r["Earnings"] = earn.get(r["Ticker"])
+        r["MarketCap"], r["MarketCapDate"] = (caps or {}).get(r["Ticker"], (None, None))
     summary = {"date": check_date.strftime("%Y-%m-%d"), "qualified": len(rows),
                "tickers": " ".join(sorted(r["Ticker"] for r in rows)),
                "signals_today": len(sig_tickers), "with_earnings_date": sum(1 for r in rows if r["Earnings"]),
+               "with_market_cap": sum(1 for r in rows if r["MarketCap"]),
                "earnings_missing": failed}
     return to_js(check_date, rows, charts, dup_tickers), summary, rows

@@ -287,8 +287,10 @@ def sector_trend(t):
     return {"dates": list(n.index), "sectors": {s: [int(v) for v in n[s]] for s in n.columns}}
 
 
-def site_files(table_rows, live_rows, live_day, all_series):
-    """Returns {relative path: text} for docs/history/* and docs/charts/*."""
+def site_files(table_rows, live_rows, live_day, all_series, caps=None):
+    """Returns {relative path: text} for docs/history/* and docs/charts/*.
+    caps: {(day, ticker): market cap}; days before collection started have none."""
+    caps = {**(caps or {}), **{(live_day, r["Ticker"]): r["MarketCap"] for r in live_rows or [] if r.get("MarketCap")}}
     t = table_rows.copy()
     if live_rows:
         t = t[t["date"].astype(str) != live_day]
@@ -301,6 +303,9 @@ def site_files(table_rows, live_rows, live_day, all_series):
     dates = sorted(t["date"].unique(), reverse=True)
     for day, g in t.groupby("date"):
         rows = [{key: _clean(r[col]) for key, col in KEYS} for _, r in g.sort_values("ticker").iterrows()]
+        for r in rows:
+            if (day, r["Ticker"]) in caps:
+                r["MarketCap"] = caps[day, r["Ticker"]]
         files[f"history/{day}.json"] = json.dumps({"asof": day, "rows": rows}, separators=(",", ":"))
     files["history/dates.json"] = json.dumps(
         {"dates": dates, "live": live_day, "criteria": {"rs": C.RS_THRESHOLD, "atr": C.ATR_PCT_MIN}},

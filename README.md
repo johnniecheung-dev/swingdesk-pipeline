@@ -25,6 +25,7 @@ Each run's **Summary** page on GitHub shows the full report:
 - the breadth regime
 - watchlist counts and missing earnings dates
 - how many stocks have an upcoming earnings date (table `market_data.upcoming_earnings`, refreshed each full run)
+- how many market caps were saved (table `market_data.market_cap_daily`, one row per stock per trading day; past days can't be filled in later)
 
 Possible splits are also appended to the BigQuery table `market_data.split_flags`.
 
@@ -40,6 +41,7 @@ Possible splits are also appended to the BigQuery table `market_data.split_flags
 | `pipeline/breadth.py` | Breadth v2.8 logic, without the PNG |
 | `pipeline/watchlist.py` | Watchlist logic, without the PDF |
 | `pipeline/history.py` | Historical watchlist: `watchlist_daily` table, 24-month rebuild, Day menu files |
+| `pipeline/market_cap.py` | Market cap and shares outstanding of every listed stock, saved each full run |
 | `pipeline/page_only.py` | Fast publish of page changes, reusing the data already on the website |
 | `docs/` | The website: `index.html` (breadth), `watchlist.html` and `sectors.html` (sector and industry breakdown) |
 | `.github/workflows/daily.yml` | The schedule |

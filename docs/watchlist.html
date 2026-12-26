@@ -69,7 +69,8 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
 body.dragging { cursor: col-resize; user-select: none; }
 @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; gap: 12px; } .split { display: none; } .listbox { position: static !important; max-height: 460px !important; } }
 .listbox { container-type: inline-size; }
-@container (max-width: 470px) { .c-ind { display: none; } }
+@container (max-width: 540px) { .c-ind { display: none; } }
+@container (max-width: 385px) { .c-cap { display: none; } }   /* phones: still shown in the stock's own header */
 @container (max-width: 330px) { .c-recent { display: none; } }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
 .listbox { position: sticky; top: 12px; max-height: calc(100vh - 24px); display: flex; flex-direction: column; }
@@ -79,7 +80,7 @@ body.dragging { cursor: col-resize; user-select: none; }
 .filters .count { color: var(--text-secondary); font-size: 12px; align-self: center; margin-left: auto; }
 .tbl { overflow: auto; flex: 1; }
 table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
-th, td { padding: 6px 7px; text-align: right; white-space: nowrap; }
+th, td { padding: 6px 5px; text-align: right; white-space: nowrap; }
 th:first-child, td:first-child, th.l, td.l { text-align: left; }
 thead th { position: sticky; top: 0; background: var(--surface); color: var(--text-secondary); font-weight: 600; border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; z-index: 1; }
 thead th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
@@ -203,6 +204,7 @@ const vol = v => v == null ? '—' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >
 const fmtDate = s => new Date(s + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const sigs = s => (s || '').split('+').filter(Boolean);
 const pills = (list, faint) => list.map(k => `<span class="pill${faint ? ' faint' : ''}" title="${SIG[k]?.name || k}"><i style="background:var(${SIG[k]?.v || '--axis'})"></i>${k}</span>`).join('');
+const money = v => { const [d, u] = v >= 999.5e9 ? [1e12, 'T'] : v >= 999.5e6 ? [1e9, 'B'] : [1e6, 'M'], x = v / d; return '$' + x.toFixed(x < 9.95 ? 1 : 0) + u; };
 const daysTo = s => s ? Math.round((new Date(s + 'T00:00:00') - ASOF) / 864e5) : null;
 
 let ROWS = [], BY = {};
@@ -252,6 +254,7 @@ const COLS = [
   { k: '_recent', l: 'Last 5d', f: r => pills(r.recent.filter(x => !r.today.includes(x)), true), c: 'l c-recent', sv: r => r.recent.length },
   { k: 'RS', l: 'RS', f: r => f1(r.RS).replace('.0', '') },
   { k: 'eDays', l: 'Earn.', f: r => r.Earnings ? `<span class="${r.eDays != null && r.eDays <= 7 ? 'soon' : ''}">${new Date(r.Earnings + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>` : '<span class="muted">—</span>', sv: r => r.eDays ?? 9999, t: 'Next earnings date' },
+  { k: 'MarketCap', l: 'Mkt cap', f: r => !r.MarketCap ? '<span class="muted">—</span>' : r.MarketCapDate && r.MarketCapDate !== r.Date ? `<span class="muted" title="Last known, from ${esc(fmtDate(r.MarketCapDate))}">${money(r.MarketCap)}*</span>` : money(r.MarketCap), c: 'c-cap', t: 'Market cap on that day (* = last known)', show: () => ROWS.some(r => r.MarketCap) },
   { k: 'Industry', l: 'Industry', f: r => esc(r.Industry), c: 'l muted c-ind' },
 ];
 let sort = { k: '_today', dir: -1 };
@@ -281,8 +284,9 @@ function renderList() {
   });
   document.getElementById('count').textContent = `${VIEW.length} shown`;
   const t = document.getElementById('list');
-  t.innerHTML = `<thead><tr>${COLS.map(c => `<th class="${c.c || ''}" data-k="${c.k}" ${c.t ? `title="${c.t}"` : ''} ${sort.k === c.k ? `aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${c.l}</th>`).join('')}</tr></thead>
-    <tbody>${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${COLS.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  const cols = COLS.filter(c => !c.show || c.show());
+  t.innerHTML = `<thead><tr>${cols.map(c => `<th class="${c.c || ''}" data-k="${c.k}" ${c.t ? `title="${c.t}"` : ''} ${sort.k === c.k ? `aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${c.l}</th>`).join('')}</tr></thead>
+    <tbody>${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${cols.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}</tbody>`;
   t.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.k;
     sort = sort.k === k ? { k, dir: -sort.dir } : { k, dir: ['Ticker', 'Industry', 'eDays'].includes(k) ? 1 : -1 };
@@ -387,7 +391,7 @@ function renderStock() {
   document.getElementById('sh').innerHTML =
     `${esc(SEL)} <span class="px">${px(C.c[L])}</span><span class="chg" style="color:${chg >= 0 ? 'var(--text-primary)' : 'var(--text-secondary)'}">${chg >= 0 ? '▲' : '▼'} ${sgn(chg, 2)}</span> ${pills(r.today)}${pills(r.recent.filter(x => !r.today.includes(x)), true)}`;
   document.getElementById('sdesc').textContent =
-    [r.Sector, r.Industry, r.Specialty].filter(Boolean).join(' · ') + (r.Earnings ? ` · Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}` : '');
+    [r.Sector, r.Industry, r.Specialty].filter(Boolean).join(' · ') + (r.MarketCap ? ` · Market cap ${money(r.MarketCap)}` : '') + (r.Earnings ? ` · Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}` : '');
 
   C.a20 ??= C.c.map((c, i) => c == null || C.e20[i] == null || !C.atrp[i] ? null : (c - C.e20[i]) / (C.atrp[i] * c / 100));
   const a20L = C.a20[L];
