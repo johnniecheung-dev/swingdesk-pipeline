@@ -18,7 +18,7 @@ R.splits = types.SimpleNamespace(stored_closes=lambda *a: None, detect=lambda *a
 R.upload = types.SimpleNamespace(run=lambda *a: {"rows": 1})
 R.breadth = types.SimpleNamespace(run=lambda *a: ("{}", {"date": day, "dropped_partial_day": None}))
 R.history = types.SimpleNamespace(save_live=lambda *a: 1, read_table=lambda *a: prices, query_prices=lambda *a: (prices, None),
-                                  compute_all=lambda *a, **k: (None, {}), site_files=lambda *a: ({"history/dates.json": '{"dates": []}'}, 0))
+                                  compute_all=lambda *a, **k: (None, {}), company_names=lambda c: {}, site_files=lambda *a: ({"history/dates.json": '{"dates": []}'}, 0))
 
 
 def watch(client, end, dups, upcoming, caps):

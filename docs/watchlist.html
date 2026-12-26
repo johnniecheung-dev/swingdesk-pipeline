@@ -101,6 +101,8 @@ td.muted, .muted { color: var(--text-secondary); }
 .stock-head h2 { margin: 0; font-size: 24px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .stock-head h2 .px { font-size: 18px; font-weight: 600; }
 .stock-head h2 .chg { font-size: 14px; font-weight: 600; }
+.stock-head .co { font-size: 15px; font-weight: 600; margin-top: 2px; }
+.stock-head .co:empty { display: none; }
 .stock-head .desc { color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
 .nav-btns { display: flex; gap: 6px; }
 .nav-btns button, .seg button { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
@@ -165,7 +167,7 @@ td.muted, .muted { color: var(--text-secondary); }
 
     <section class="card chartcard" id="chartcard">
       <div class="stock-head">
-        <div><h2 id="sh"></h2><div class="desc" id="sdesc"></div></div>
+        <div><h2 id="sh"></h2><div class="co" id="sco"></div><div class="desc" id="sdesc"></div></div>
         <div class="nav-btns">
           <div class="seg" id="range" role="group" aria-label="Chart range">
             <button type="button" data-n="63">3M</button><button type="button" data-n="0" aria-pressed="true">6M</button><button type="button" data-n="252">1Y</button>
@@ -390,6 +392,7 @@ function renderStock() {
 
   document.getElementById('sh').innerHTML =
     `${esc(SEL)} <span class="px">${px(C.c[L])}</span><span class="chg" style="color:${chg >= 0 ? 'var(--text-primary)' : 'var(--text-secondary)'}">${chg >= 0 ? '▲' : '▼'} ${sgn(chg, 2)}</span> ${pills(r.today)}${pills(r.recent.filter(x => !r.today.includes(x)), true)}`;
+  document.getElementById('sco').textContent = r.Company || '';
   document.getElementById('sdesc').textContent =
     [r.Sector, r.Industry, r.Specialty].filter(Boolean).join(' · ') + (r.MarketCap ? ` · Market cap ${money(r.MarketCap)}` : '') + (r.Earnings ? ` · Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}` : '');
 

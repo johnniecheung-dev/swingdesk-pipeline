@@ -70,7 +70,8 @@ assert M.latest(Broken(), day) == {} and M.for_watchlist(Broken(), day) == {} an
 live = [{"Ticker": "AAA", "Date": "2026-12-24", "Sector": "x", "Earnings": None, "MarketCap": 7, "MarketCapDate": "2026-12-23"}]
 assert "MarketCap" not in H.live_rows_to_table(live).columns                          # watchlist_daily keeps its columns
 old = pd.concat([H.live_rows_to_table([{**live[0], "Date": d}]) for d in ("2026-12-22", "2026-12-23")])
-f, _ = H.site_files(old, live, "2026-12-24", {}, {("2026-12-23", "AAA"): 6})
+f, _ = H.site_files(old, live, "2026-12-24", {}, {("2026-12-23", "AAA"): 6}, {"AAA": "Triple A Inc."})
+assert all(json.loads(f[f"history/{d}.json"])["rows"][0]["Company"] == "Triple A Inc." for d in ("2026-12-22", "2026-12-24"))
 got = {d: json.loads(f[f"history/{d}.json"])["rows"][0].get("MarketCap") for d in ("2026-12-22", "2026-12-23", "2026-12-24")}
 assert got == {"2026-12-22": None, "2026-12-23": 6, "2026-12-24": 7}, got
 print("MARKET CAP CHECKS PASSED")

@@ -212,7 +212,7 @@ def main():
             prices, first_day = history.query_prices(client, day)
             _, series = history.compute_all(prices, first_day, only=need)
         h_files, n_charts = history.site_files(table_rows, w_rows, w_sum["date"], series,
-                                               market_cap.for_watchlist(client, since))
+                                               market_cap.for_watchlist(client, since), history.company_names(client))
         n_days = len(json.loads(h_files["history/dates.json"])["dates"])
         rep.section("Watchlist history files", [f"{n_days} days, {n_charts} stock charts."])
 

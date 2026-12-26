@@ -256,6 +256,7 @@ def compute(df):
             "RSI": rnd(rsi_last, 1), "ATR14_pct": rnd(last["ATR_PCT"], 2),
             "RS": rnd(last[RS_COL], 1), "RS20dpct": rnd(rs_chg, 1),
             "Signal_today": "+".join(sigs_today) or None,
+            "Company": _last_notnull(data["company_name"]) or None,
             "Sector": _last_notnull(data["sector"]) or None,
             "Industry": _last_notnull(data["industry"]) or None,
             "Specialty": _last_notnull(data["specialty"]) or None,

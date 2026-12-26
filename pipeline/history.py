@@ -287,9 +287,17 @@ def sector_trend(t):
     return {"dates": list(n.index), "sectors": {s: [int(v) for v in n[s]] for s in n.columns}}
 
 
-def site_files(table_rows, live_rows, live_day, all_series, caps=None):
+def company_names(client):
+    """{ticker: company name} from company_profile."""
+    t = client.query(f"""SELECT ticker, ANY_VALUE(company_name) AS name FROM `{C.PROFILE_TABLE}`
+                         WHERE company_name IS NOT NULL GROUP BY ticker""").to_dataframe()
+    return dict(zip(t["ticker"], t["name"]))
+
+
+def site_files(table_rows, live_rows, live_day, all_series, caps=None, names=None):
     """Returns {relative path: text} for docs/history/* and docs/charts/*.
-    caps: {(day, ticker): market cap}; days before collection started have none."""
+    caps: {(day, ticker): market cap}; days before collection started have none.
+    names: {ticker: company name}, today's names used for every day."""
     caps = {**(caps or {}), **{(live_day, r["Ticker"]): r["MarketCap"] for r in live_rows or [] if r.get("MarketCap")}}
     t = table_rows.copy()
     if live_rows:
@@ -306,6 +314,8 @@ def site_files(table_rows, live_rows, live_day, all_series, caps=None):
         for r in rows:
             if (day, r["Ticker"]) in caps:
                 r["MarketCap"] = caps[day, r["Ticker"]]
+            if (names or {}).get(r["Ticker"]):
+                r["Company"] = names[r["Ticker"]]
         files[f"history/{day}.json"] = json.dumps({"asof": day, "rows": rows}, separators=(",", ":"))
     files["history/dates.json"] = json.dumps(
         {"dates": dates, "live": live_day, "criteria": {"rs": C.RS_THRESHOLD, "atr": C.ATR_PCT_MIN}},
