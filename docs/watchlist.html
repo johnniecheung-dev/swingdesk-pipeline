@@ -392,7 +392,7 @@ const PANEL_DEFS = [
   { id: 'price', h: 300, title: 'Price, EMAs and chandelier stop' },
   { id: 'atrp', h: 80, title: 'ATR %', leg: [['--s2', 'ATR14 %'], ['--text-primary', '5-day average', 1]] },
   { id: 'atrx', h: 92, title: 'ATR multiples from SMA50 (green = quiet)', leg: [['--s1', '(Close − SMA50) ÷ ATR', 'bar'], ['--text-primary', '5-day average', 1]] },
-  { id: 'atr20', h: 80, title: 'ATR multiples from EMA20 (entry timing)', leg: [['--s6', '≤1× buy zone', 'bar'], ['--s4', '1–2× stretched', 'bar'], ['--s8', '>2× chasing', 'bar']] },
+  { id: 'atr20', h: 80, title: 'ATR multiples from EMA20 (entry timing)', leg: [['--s6', '±1× near EMA20', 'bar'], ['--s4', '1–2× stretched', 'bar'], ['--s8', '>2× chasing', 'bar']] },
   { id: 'rsl', h: 110, title: 'RS line vs SPY, with 21-day EMA' },
   { id: 'rsi', h: 88, title: 'RSI (14)' },
   { id: 'dist', h: 88, title: 'Distance from SMA50 / SMA200' },
@@ -447,7 +447,7 @@ function renderStock() {
     ['× ATR from SMA50', sgn(C.atrx[L], 2, '×'), C.ss.includes(L) ? 'quiet' : '—'],
     ['RSI (14)', f1(C.rsi[L]), C.rsi[L] >= 70 ? 'overbought zone' : C.rsi[L] < 53 ? 'below EPR dip level' : '—'],
     ['Chandelier stop', px(C.stop[L]), sgn(dist(C.stop[L], C.c[L])) + ' from close'],
-    ['× ATR from EMA20', `<span style="color:var(${a20c(a20L)})">${sgn(a20L, 2, '×')}</span>`, a20L == null ? '—' : a20L > 2 ? 'chasing' : a20L > 1 ? 'stretched' : a20L >= -1 ? 'buy zone' : 'below EMA20'],
+    ['× ATR from EMA20', `<span style="color:var(${a20c(a20L)})">${sgn(a20L, 2, '×')}</span>`, a20L == null ? '—' : a20L > 2 ? 'chasing' : a20L > 1 ? 'stretched' : a20L >= -1 ? 'near EMA20' : 'below EMA20'],
     ['From SMA50', sgn(C.d50[L]), `SMA200 ${sgn(C.d200[L])}`],
   ];
   document.getElementById('stats').innerHTML = stats.map(([k, v, s]) =>
