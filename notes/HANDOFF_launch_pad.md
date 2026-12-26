@@ -5,7 +5,11 @@ Context for a new working session. Read this first, then the code it points to.
 **Status (23 Dec 2026): the LP work is finished. The owner decided to keep the live LP rule as it is
 and not to tweak it further.**
 
-**Update (25 Dec 2026): the LP base is now 10.5% a year, not 12.2%** (earnings dates and duplicate
+**Update (26 Dec 2026): the LP base is now 10.0% a year, max drawdown −30.2%.** The Colab script had no
+ATR% minimum; it now has the watchlist's 3.5. New exits and pausing after losses were tested and failed.
+See "26 Dec 2026: ATR% fix, exit tests and pausing" at the end; it replaces the older numbers.
+
+**Earlier update (25 Dec 2026): the LP base is now 10.5% a year, not 12.2%** (earnings dates and duplicate
 tickers fixed). EPR was tested as a strategy and closed. See "25 Dec 2026: clean LP base, EPR and
 market filters" at the end; it replaces the older numbers.
 
@@ -157,8 +161,9 @@ None passed.
 > **Numbers in this section are out of date.** They were run before the 24 Dec earnings-date fix and with
 > two companies stored twice. The clean LP base is 10.5% a year, max drawdown −31.7% (next section).
 
-The owner's own Colab backtest (not in this repo) uses the **same LP rule and settings** as the live
-watchlist, plus their own filters and exits. It was reviewed, corrected and stress-tested here.
+The owner's own Colab backtest (not in this repo) uses the **same LP conditions and settings** as the live
+watchlist, plus their own filters and exits. (Corrected 26 Dec: the signal days are not the same, and it had
+no ATR% minimum; see the last section.) It was reviewed, corrected and stress-tested here.
 
 **Scripts:**
 - **Script 1:** builds `market_data_full_2015_2026.csv` and earnings data from BigQuery.
@@ -326,7 +331,82 @@ New earnings dates, duplicates still in, so compare with 11.0% / −33.1%:
 
 ### Decisions
 
-- Use 10.5% as the LP base. LP trails SPY by about 2.6 points a year, before SPY's dividends.
+- (Replaced on 26 Dec: the base is now 10.0%.) Use 10.5% as the LP base. LP trails SPY by about 2.6 points a year, before SPY's dividends.
 - No more filter or entry-signal tests on these years.
 - Only suggested next test, not built: run LP about 200 times, each skipping a random 5% of trades, to see the
   realistic range of results.
+
+## 26 Dec 2026: ATR% fix, exit tests and pausing
+
+Same setup as the 25 Dec runs: owner's Colab scripts, Mar 2015 – Dec 2026, `REALISTIC_FILLS = True`, breadth
+≥ 55%, SPY/VIX regime filter on, duplicate tickers excluded. Script 2B is now v2.8.1 (owner's copy, not in
+this repo).
+
+### ATR% minimum: the new base is 10.0%
+
+Script 2B only had the ATR% ≤ 6.5 cap. The live watchlist also needs ATR% ≥ 3.5, so the backtest was buying
+stocks the watchlist never shows. v2.6.1 adds the minimum on the signal day, and blocks rows with no ATR%.
+
+| LP base | CAGR | Max DD | 2015–2020 / 2021–2026, a year | Win rate / payoff |
+|---|---|---|---|---|
+| Old (no minimum) | 10.5% | −31.7% | 14.8% / 5.9% | 43.4% / 1.72× |
+| **New (3.5–6.5)** | **10.0%** | **−30.2%** | **11.9% / 7.6%** | **42.6% / 1.75×** |
+
+- New base by year: 2015 10.5, 2016 5.7, 2017 21.5, 2018 −1.7, 2019 9.1, 2020 29.3, 2021 1.3, 2022 −16.0,
+  2023 36.2, 2024 −5.1, 2025 14.6, 2026 23.1 (%). Average positions 6.15.
+- The change is within the noise. It is kept because it matches the watchlist, not for its return.
+- All earlier Colab runs (sensitivity, breakout, EPR with LP filters, market filters) had no minimum and were
+  not repeated.
+
+### Exit tests: all failed, the original exit stays
+
+Pass bar, set beforehand: CAGR ≥ 12.0%, drawdown no deeper than −30.2%, better than the new base in both halves.
+
+| `EXIT_MODE` | CAGR | Max DD | 2015–2020 / 2021–2026, a year | Win rate / payoff |
+|---|---|---|---|---|
+| `EMA_PCT`: original, 2 closes below highest EMA10 − 5% | 10.0% | −30.2% | 11.9% / 7.6% | 42.6% / 1.75× |
+| `STOP_EMA_2_STAGES`: 5-day-low stop, then close < EMA20 after +1R | 10.0% | −31.8% | 7.7% / 11.9% | 40.2% / 1.98× |
+| `EMA_ONLY`: close < EMA20 from entry | 6.6% | −33.5% | 6.3% / 6.6% | 35.0% / 2.25× |
+
+- The two EMA modes sell at the next open; the original still sells at the triggering close, which flatters it a
+  little.
+- Not run: `STOP_EMA_PCT` and the EMA10 versions. The trade logs already showed that the stop hurts, and EMA10
+  is tighter still.
+- **The 5-day-low stop hurt.** On 1,817 trades taken by both exits, it sold 894. Those lost 6.9% on average,
+  against 5.1% with the original exit, and 35 of them made 20% or more with the original exit.
+- The stop can also be very wide after a gap up: over 12% below entry on 301 of 2,093 trades.
+- With `STOP_EMA_2_STAGES` the account was lower at the end of 2022 than at the end of 2017, and about 62% of its
+  profit came in 2025–26.
+
+### Pausing after losses: failed
+
+Trades signalled when at least 4 of the last 5 closed trades had lost, against all others. These are averages per
+trade over every trade that passed the filters, not account returns.
+
+| Exit | 2015–2020 | 2021–2026 | Signals inside the Feb 2021 – Dec 2022 drawdown |
+|---|---|---|---|
+| Original | +4.1% vs +2.8% | +3.6% vs +0.6% | +2.0% vs −2.3% |
+| 5-day-low stop + EMA20 | +2.9% vs +1.3% | +1.7% vs +1.1% | +0.1% vs −1.4% |
+
+Pausing would have skipped the better trades. Don't turn this round into "buy more after losses": the trades come
+in clusters, and resampling by month gives a range that includes no difference.
+
+### Other findings from the trade logs
+
+- With the original exit, the best 72 of 2,017 trades equal the whole net return. The median trade loses 2.4%.
+- RS, RS change, ATR%, RSI, distance from SMA50 and from the 52-week high at the signal had almost no link to the
+  result (rank correlations within ±0.13 in both halves).
+
+### Known mismatch, not fixed: signal days
+
+The live watchlist signals only on the first day LP turns True. Script 2B uses a 5-bar cool-down instead: it
+signals again every 5 bars while LP stays True, and skips a new setup that starts within 5 bars of the last signal.
+Its trend check also differs: close > EMA50 and EMA200 with SMA50 > SMA200, where the watchlist needs close above
+SMA50 and SMA200.
+
+### Decisions
+
+- Use 10.0% as the LP base. LP trails SPY (13.1% on price) by about 3 points a year, before SPY's dividends.
+- The exit question is closed: keep the original exit. No pausing rule.
+- Still open, in this order: match the signal days to the watchlist (a correction, so keep the result either way),
+  then the random-skip test.
