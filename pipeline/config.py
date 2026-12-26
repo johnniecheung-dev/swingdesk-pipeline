@@ -94,7 +94,7 @@ ATR_PERIOD           = 14
 ATR_MULTIPLIER       = 3
 CHANDELIER_LOOKBACK  = 22
 ATR_PCT_MIN          = 3.5
-SWEETSPOT_LOOKBACK   = 63
+SWEETSPOT_LOOKBACK   = 63      # green bands: ATR multiple and ATR % both in their lowest quarter of this many days (quiet, not a buy signal)
 EARNINGS_TIMEOUT_SEC = 20           # per ticker
 
 # Launch Pad
