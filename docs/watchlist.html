@@ -92,10 +92,12 @@ td.tk { font-weight: 700; }
 .star { font: inherit; font-size: 14px; line-height: 1; border: 0; background: none; padding: 2px 3px 2px 0; margin: -2px 0; color: var(--text-secondary); opacity: .55; cursor: pointer; }
 .star:hover { opacity: 1; }
 .star[aria-pressed="true"] { color: var(--warn); opacity: 1; }
+.star.hold[aria-pressed="true"] { color: var(--s1); }
 .stock-head h2 .star { font-size: 24px; padding: 0; margin: 0; align-self: center; }
-.filters #starred { font: inherit; font-size: 13px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); cursor: pointer; white-space: nowrap; }
-.filters #starred[aria-pressed="true"] { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); font-weight: 600; }
-#starred .out { color: var(--s8); font-weight: 600; }
+.filters .markbtn { font: inherit; font-size: 13px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); cursor: pointer; white-space: nowrap; }
+.filters .markbtn[aria-pressed="true"] { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); font-weight: 600; }
+.filters #holding[aria-pressed="true"] { border-color: var(--s1); background: color-mix(in srgb, var(--s1) 16%, transparent); }
+.markbtn .out { color: var(--s8); font-weight: 600; }
 #list tr.gone { cursor: default; }
 #list tr.gone td { color: var(--text-secondary); font-weight: 400; }
 #list tr.gone b { opacity: .7; }
@@ -170,7 +172,8 @@ td.muted, .muted { color: var(--text-secondary); }
       <div class="filters">
         <input id="q" type="search" placeholder="Search ticker, industry, theme" aria-label="Search">
         <select id="sector" aria-label="Sector"></select>
-        <button id="starred" type="button" aria-pressed="false" title="Show only your starred stocks (saved in this browser)"></button>
+        <button class="markbtn" id="starred" type="button" aria-pressed="false"></button>
+        <button class="markbtn" id="holding" type="button" aria-pressed="false"></button>
         <span class="count" id="count"></span>
       </div>
       <div class="tbl"><table id="list"></table></div>
@@ -244,30 +247,40 @@ function renderHead() {
 }
 renderHead();
 
-// ── stars: kept in this browser only ──────────────────────
-let STARS = {};           // ticker -> last day it was seen on the live list
-try { STARS = JSON.parse(localStorage.getItem('mbd-stars')) || {}; } catch (e) {}
-const saveStars = () => { try { localStorage.setItem('mbd-stars', JSON.stringify(STARS)); } catch (e) {} };
-WL.rows.forEach(r => { if (STARS[r.Ticker]) STARS[r.Ticker] = WL.asof; });
-saveStars();
-const starBtn = t => `<button class="star" type="button" data-star="${esc(t)}" aria-pressed="${!!STARS[t]}" aria-label="Star ${esc(t)}" title="${STARS[t] ? 'Remove star' : 'Star this stock'}">${STARS[t] ? '★' : '☆'}</button>`;
+// ── stars and holdings: two separate lists, kept in this browser only ──
+// has: ticker -> last day it was seen on the live list
+const MARKS = {
+  star: { key: 'mbd-stars', btn: 'starred', on: '★', off: '☆', name: 'Starred', add: 'Star this stock', del: 'Remove star', all: 'Show only your starred stocks (saved in this browser)', has: {} },
+  hold: { key: 'mbd-holds', btn: 'holding', on: '◆', off: '◇', name: 'Holding', add: 'Mark as holding', del: 'Remove from holding', all: 'Show only the stocks you hold (saved in this browser)', has: {} },
+};
+const KINDS = Object.keys(MARKS);
+const saveMarks = m => { try { localStorage.setItem(m.key, JSON.stringify(m.has)); } catch (e) {} };
+Object.values(MARKS).forEach(m => {
+  try { m.has = JSON.parse(localStorage.getItem(m.key)) || {}; } catch (e) {}
+  WL.rows.forEach(r => { if (m.has[r.Ticker]) m.has[r.Ticker] = WL.asof; });
+  saveMarks(m);
+});
+const markBtn = (k, t) => { const m = MARKS[k], on = !!m.has[t], tip = on ? m.del : m.add;
+  return `<button class="star ${k}" type="button" data-mark="${k}" data-tk="${esc(t)}" aria-pressed="${on}" aria-label="${m.name}: ${esc(t)}" title="${tip}">${on ? m.on : m.off}</button>`; };
+const markBtns = t => KINDS.map(k => markBtn(k, t)).join('');
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-star]');
+  const b = e.target.closest('[data-mark]');
   if (!b) return;
   e.stopPropagation();
-  const t = b.dataset.star;
-  if (STARS[t]) delete STARS[t]; else STARS[t] = (HIST || WL).asof;
-  saveStars(); renderList();
-  document.querySelectorAll('#sh [data-star]').forEach(x => { x.outerHTML = starBtn(x.dataset.star); });
+  const m = MARKS[b.dataset.mark], t = b.dataset.tk;
+  if (m.has[t]) delete m.has[t]; else m.has[t] = (HIST || WL).asof;
+  saveMarks(m); renderList();
+  document.querySelectorAll('#sh [data-mark]').forEach(x => { x.outerHTML = markBtn(x.dataset.mark, x.dataset.tk); });
 }, true);
 
-addEventListener('storage', e => {            // starred in another tab
-  if (e.key !== 'mbd-stars') return;
-  try { STARS = JSON.parse(e.newValue) || {}; } catch (x) { return; }
+addEventListener('storage', e => {            // changed in another tab
+  const m = Object.values(MARKS).find(x => x.key === e.key);
+  if (!m) return;
+  try { m.has = JSON.parse(e.newValue) || {}; } catch (x) { return; }
   renderList(); if (SEL) renderStock();
 });
 
-let filt = { sig: null, q: '', sector: '', star: false };
+let filt = { sig: null, q: '', sector: '', star: false, hold: false };
 function renderTiles() {
   const today = ROWS.filter(r => r.today.length).length;
   const tiles = [{ k: 'TODAY', lbl: 'Signals today', val: today, sub: `of ${ROWS.length} stocks` }]
@@ -286,7 +299,7 @@ function renderTiles() {
 
 // ── list ──────────────────────────────────────────────────
 const COLS = [
-  { k: 'Ticker', l: 'Ticker', f: r => starBtn(r.Ticker) + esc(r.Ticker), c: 'tk' },
+  { k: 'Ticker', l: 'Ticker', f: r => markBtns(r.Ticker) + esc(r.Ticker), c: 'tk' },
   { k: '_today', l: 'Today', f: r => pills(r.today), c: 'l', sv: r => r.today.length * 10 + r.recent.length },
   { k: '_recent', l: 'Last 5d', f: r => pills(r.recent.filter(x => !r.today.includes(x)), true), c: 'l c-recent', sv: r => r.recent.length },
   { k: 'RS', l: 'RS', f: r => f1(r.RS).replace('.0', '') },
@@ -308,9 +321,10 @@ fillSectors();
 
 function renderList() {
   const q = filt.q.toLowerCase();
+  const picked = KINDS.filter(k => filt[k]);           // both on = stocks in both lists
   VIEW = ROWS.filter(r =>
     (!filt.sig || (filt.sig === 'TODAY' ? r.today.length : r.today.includes(filt.sig))) &&
-    (!filt.star || STARS[r.Ticker]) &&
+    picked.every(k => MARKS[k].has[r.Ticker]) &&
     (!filt.sector || r.Sector === filt.sector) &&
     (!q || [r.Ticker, r.Industry, r.Specialty, r.Sector].join(' ').toLowerCase().includes(q)));
   const col = COLS.find(c => c.k === sort.k);
@@ -321,15 +335,18 @@ function renderList() {
     return sort.dir * d || b.RS - a.RS;
   });
   document.getElementById('count').textContent = `${VIEW.length} shown`;
-  const sb = document.getElementById('starred');
-  const live = new Set(WL.rows.map(r => r.Ticker)), out = Object.keys(STARS).filter(t => !live.has(t)).sort();
-  sb.innerHTML = `★ Starred ${Object.keys(STARS).length}` + (out.length ? ` · <span class="out">${out.length > 2 ? out.length : esc(out.join(', '))} dropped</span>` : '');
-  sb.title = out.length ? `No longer on the watchlist: ${out.join(', ')}` : 'Show only your starred stocks (saved in this browser)'; sb.setAttribute('aria-pressed', filt.star);
-  const gone = filt.star && !filt.sig && !filt.sector ? Object.keys(STARS).filter(t => !BY[t] && t.toLowerCase().includes(q)).sort() : [];
+  const live = new Set(WL.rows.map(r => r.Ticker));
+  KINDS.forEach(k => {
+    const m = MARKS[k], b = document.getElementById(m.btn), all = Object.keys(m.has), out = all.filter(t => !live.has(t)).sort();
+    b.innerHTML = `${m.on} ${m.name} ${all.length}` + (out.length ? ` · <span class="out">${out.length > 2 ? out.length : esc(out.join(', '))} dropped</span>` : '');
+    b.title = out.length ? `No longer on the watchlist: ${out.join(', ')}` : m.all; b.setAttribute('aria-pressed', filt[k]);
+  });
+  const gone = picked.length && !filt.sig && !filt.sector ? Object.keys(MARKS[picked[0]].has).filter(t => !BY[t] && picked.every(k => MARKS[k].has[t]) && t.toLowerCase().includes(q)).sort() : [];
+  const none = picked.length > 1 ? 'No stocks are both starred and held.' : picked[0] === 'hold' ? 'No holdings. Click ◇ beside a ticker to add one.' : 'No starred stocks. Click ☆ beside a ticker to add one.';
   const t = document.getElementById('list');
   const cols = COLS.filter(c => !c.show || c.show());
   t.innerHTML = `<thead><tr>${cols.map(c => `<th class="${c.c || ''}" data-k="${c.k}" ${c.t ? `title="${c.t}"` : ''} ${sort.k === c.k ? `aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${c.l}</th>`).join('')}</tr></thead>
-    <tbody>${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${cols.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}${gone.map(t => `<tr class="gone"><td class="tk">${starBtn(t)}<b>${esc(t)}</b></td><td class="l" colspan="${cols.length - 1}">${HIST ? 'Not on the list that day' : `Not on the watchlist · last seen ${esc(fmtDate(STARS[t]))}`}</td></tr>`).join('')}${filt.star && !VIEW.length && !gone.length ? `<tr class="gone"><td class="l" colspan="${cols.length}">No starred stocks. Click ☆ beside a ticker to add one.</td></tr>` : ''}</tbody>`;
+    <tbody>${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${cols.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}${gone.map(t => `<tr class="gone"><td class="tk">${markBtns(t)}<b>${esc(t)}</b></td><td class="l" colspan="${cols.length - 1}">${HIST ? 'Not on the list that day' : `Not on the watchlist · last seen ${esc(fmtDate(MARKS[picked[0]].has[t]))}`}</td></tr>`).join('')}${picked.length && !VIEW.length && !gone.length ? `<tr class="gone"><td class="l" colspan="${cols.length}">${none}</td></tr>` : ''}</tbody>`;
   t.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.k;
     sort = sort.k === k ? { k, dir: -sort.dir } : { k, dir: ['Ticker', 'Industry', 'eDays'].includes(k) ? 1 : -1 };
@@ -337,7 +354,7 @@ function renderList() {
   }));
   t.querySelectorAll('tbody tr[data-t]').forEach(tr => tr.addEventListener('click', () => select(tr.dataset.t)));
 }
-document.getElementById('starred').addEventListener('click', () => { filt.star = !filt.star; renderList(); });
+KINDS.forEach(k => document.getElementById(MARKS[k].btn).addEventListener('click', () => { filt[k] = !filt[k]; renderList(); }));
 document.getElementById('q').addEventListener('input', e => { filt.q = e.target.value; renderList(); });
 secSel.addEventListener('change', e => { filt.sector = e.target.value; renderList(); });
 
@@ -448,7 +465,7 @@ function renderStock() {
   const chg = prev ? (C.c[L] / prev - 1) * 100 : null;
 
   document.getElementById('sh').innerHTML =
-    `${starBtn(SEL)}${esc(SEL)} <span class="px">${px(C.c[L])}</span><span class="chg" style="color:${chg >= 0 ? 'var(--text-primary)' : 'var(--text-secondary)'}">${chg >= 0 ? '▲' : '▼'} ${sgn(chg, 2)}</span> ${pills(r.today)}${pills(r.recent.filter(x => !r.today.includes(x)), true)}`;
+    `${markBtns(SEL)}${esc(SEL)} <span class="px">${px(C.c[L])}</span><span class="chg" style="color:${chg >= 0 ? 'var(--text-primary)' : 'var(--text-secondary)'}">${chg >= 0 ? '▲' : '▼'} ${sgn(chg, 2)}</span> ${pills(r.today)}${pills(r.recent.filter(x => !r.today.includes(x)), true)}`;
   document.getElementById('sco').textContent = r.Company || '';
   document.getElementById('sdesc').textContent =
     [r.Sector, r.Industry, r.Specialty].filter(Boolean).join(' · ') + (r.MarketCap ? ` · Market cap ${money(r.MarketCap)}` : '') + (r.Earnings ? ` · Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}` : '');
@@ -682,7 +699,7 @@ function renderStock() {
 }
 
 document.getElementById('foot').textContent =
-  'Updated automatically after each US trading day. Use the Day menu to see the list on any of the last 24 months. "Last 5d" shows signals from the previous 4 sessions. ⚑ = earnings within 7 days. ★ = your picks, saved in this browser only. Keys: ↑/↓ or j/k to step through stocks. Drag the divider between the list and the chart to resize; double-click it to switch between narrow and normal.' +
+  'Updated automatically after each US trading day. Use the Day menu to see the list on any of the last 24 months. "Last 5d" shows signals from the previous 4 sessions. ⚑ = earnings within 7 days. ★ = your picks, ◆ = stocks you hold; both are saved in this browser only. Keys: ↑/↓ or j/k to step through stocks. Drag the divider between the list and the chart to resize; double-click it to switch between narrow and normal.' +
   (WL.dup.length ? ` Data note: ${WL.dup.join(', ')} had every day duplicated in the source data; duplicates were removed here, but its indicators were calculated on the duplicated rows and may be off.` : '');
 
 try { const t = localStorage.getItem('mbd-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
