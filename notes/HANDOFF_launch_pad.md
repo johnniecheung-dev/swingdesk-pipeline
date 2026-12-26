@@ -9,6 +9,8 @@ and not to tweak it further.**
 ATR% minimum; it now has the watchlist's 3.5. New exits and pausing after losses were tested and failed.
 See "26 Dec 2026: ATR% fix, exit tests and pausing" at the end; it replaces the older numbers.
 
+**RS rotation (26 Dec 2026):** top 50 returned more than top 30 but missed its drawdown rule. See the last section.
+
 **Earlier update (25 Dec 2026): the LP base is now 10.5% a year, not 12.2%** (earnings dates and duplicate
 tickers fixed). EPR was tested as a strategy and closed. See "25 Dec 2026: clean LP base, EPR and
 market filters" at the end; it replaces the older numbers.
@@ -429,3 +431,33 @@ SMA50 and SMA200.
 - The exit question is closed: keep the original exit. No pausing rule.
 - Still open, in this order: match the signal days to the watchlist (a correction, so keep the result either way),
   then the random-skip test.
+
+## 26 Dec 2026: RS rotation, top 50 against top 30, failed its rule
+
+Mode `rotation-test` with the ticker field set to `top50`, run 51897209680, Jan 2015 – 24 Dec 2026. The rule was
+committed before the run: 50 replaces 30 only if its daily max drawdown is at least 5 points smaller and its CAGR
+no more than 2 points lower. **The drawdown was only 3.0 points smaller, so it failed**; the CAGR was 3.5 points higher.
+
+| Portfolio (0.2% per side) | CAGR | 2015–2020 / 2021–2026 | Max DD (daily) | CAGR at 0.5% per side |
+|---|---|---|---|---|
+| SPY (price only) | 13.0% | 12.7% / 13.4% | −33.7% | |
+| QQQ (price only; stand-in for NDQ on the ASX) | 17.9% | 21.4% / 14.4% | −35.1% | |
+| Equal-weight, all liquid stocks | 7.2% | 7.3% / 7.1% | −42.2% | |
+| Top 30, sell everything monthly | 21.4% | 17.7% / 25.3% | −47.3% | 12.9% |
+| Top 50, sell everything monthly | 24.9% | 21.0% / 29.0% | −44.2% | 16.2% |
+| Top 30 KEEP | 29.0% | 25.7% / 32.4% | −43.0% | 25.1% |
+| Top 50 KEEP | 32.3% | 29.0% / 35.6% | −43.4% | 28.6% |
+
+- KEEP (information only, no pass bar): hold the stocks that stay on the list, sell those that drop off, buy the new
+  ones and resize all to equal weight, at the month's first open. About 18 of 50 names change each month.
+- Never resizing was worse in a replay of the owner's Colab trade log at 0.2% per side: 30.8% a year against 32.9%,
+  month-end drawdown −39.4% against −32.1%.
+- The owner's Colab Script 5 showed 30.7% and −28.9% for top 50. It checks drawdown at month-ends only, charges
+  0.05% per side and still uses buy-day volume, so don't compare it with the table above.
+- Delisted stocks are missing, which flatters the rotation but not QQQ. If that is worth 1% a month (an assumption,
+  not a measurement), top 50 KEEP falls to about 17%, level with QQQ. Australian tax would also hit the rotation
+  harder: in the trade log only 2.5% of holdings lasted 12 months.
+
+Suggested to the owner, not yet decided: paper trade the top 50 KEEP version and track the top 30 alongside it (the
+first 30 names of the same list). The owner said on 26 Dec that most of the money stays in NDQ. No more tests of
+portfolio size on these years.
