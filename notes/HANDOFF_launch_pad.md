@@ -336,6 +336,25 @@ New earnings dates, duplicates still in, so compare with 11.0% / −33.1%:
 - Only suggested next test, not built: run LP about 200 times, each skipping a random 5% of trades, to see the
   realistic range of results.
 
+## 25 Dec 2026: monthly RS rotation (top 30), failed its pass bar
+
+Read-only mode `rotation-test` (`pipeline/rotation_test.py`), run 51806157672, Jan 2015 – 24 Dec 2026, 0.2% per
+side. Rules and pass bar were committed before the run: ≥ 3 points a year above an equal-weight portfolio of all
+liquid stocks (same days and costs), overall and in both halves, and a daily max drawdown no worse than −35%.
+
+| Portfolio | CAGR | 2015–2020 / 2021–2026 | Max DD | Best 10 months at 0% |
+|---|---|---|---|---|
+| SPY (price only) | 13.0% | 12.7% / 13.4% | −33.7% | |
+| Equal-weight, all liquid stocks | 7.2% | 7.3% / 7.1% | −42.2% | |
+| Original: top 30 by RS | 21.4% | 17.7% / 25.3% | −47.3% | 3.4% |
+| Smooth: max 6 per sector, inverse-volatility weights | 23.1% | 20.0% / 26.2% | −46.6% | 5.2% |
+
+- Both pass the return part and fail the drawdown part. At 0.5% per side: 12.9% and 14.6%.
+- **Survivorship is confirmed:** no ticker in `stock_daily_metrics` stops trading before 2026 (57 do in 2026), and
+  TWTR, ATVI, SIVB, FRC, SGEN, SPLK, ZEN and HZNP are all missing. Every backtest on this table is flattered.
+- The old script's buy-day volume added only about 1 point a year; its low cost (0.05%) added about 4.5.
+- Do not tune filters or stops on these years. Reopen only with data that includes delisted stocks.
+
 ## 26 Dec 2026: ATR% fix, exit tests and pausing
 
 Same setup as the 25 Dec runs: owner's Colab scripts, Mar 2015 – Dec 2026, `REALISTIC_FILLS = True`, breadth

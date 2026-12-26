@@ -1,0 +1,89 @@
+"""Offline check of pipeline.rotation_test on made-up prices."""
+import sys
+import types
+
+import numpy as np
+import pandas as pd
+
+from pipeline import rotation_test as R
+
+rng = np.random.default_rng(0)
+days = pd.bdate_range("2014-08-01", "2022-03-15")
+names = [f"S{i:03d}" for i in range(80)] + ["SPY", "GME", "RGC", "IAC", "DUP"]
+sector = {t: ["Tech", "Energy", "Health", "Banks", "Retail", "Mining"][i % 6] for i, t in enumerate(names)}
+frames = []
+for i, t in enumerate(names):
+    c = 50 * np.exp(np.cumsum(rng.normal(0.0004, 0.01 + 0.0003 * (i % 40), len(days))))
+    frames.append(pd.DataFrame({"ticker": t, "date": days.date, "open": c * 0.999, "close": c, "volume": 1e6 + i,
+                                "rs_rating": float(99 - i % 14), "rs_rating_3m": float(i % 50)}))
+df = pd.concat(frames, ignore_index=True)
+src = df[df.ticker == "S000"]                                        # DUP is a copy of S000
+for col in ["open", "close", "volume", "rs_rating", "rs_rating_3m"]:
+    df.loc[df.ticker == "DUP", col] = src[col].values
+df = df[~((df.ticker == "S001") & (pd.to_datetime(df.date) > "2016-06-10"))]   # stops mid-month
+m = R.build(df)
+cal = m["close"].index
+base = {"SPY", "GME", "RGC", "IAC"}
+
+ps = R.periods(cal)
+assert cal[ps[0][1]] == pd.Timestamp("2015-01-01") and cal[ps[0][0]] == pd.Timestamp("2014-12-31")
+assert all(cal[r].month != cal[a].month and cal[a].month == cal[b].month for r, a, b in ps) and ps[-1][2] == len(cal) - 1
+r, a, b = ps[5]
+d = R.candidates(m, r, a, sector, base)
+assert ("S000" in d.index) != ("DUP" in d.index) and not base & set(d.index) and d.rs.is_monotonic_decreasing
+wo, ws = R.weights(d, "ORIGINAL"), R.weights(d, "SMOOTH")
+assert len(wo) == 30 and abs(wo.sum() - 1) < 1e-9
+assert pd.Series([sector[t] for t in ws.index]).value_counts().max() <= 6
+assert ws.max() <= 2 / 30 + 1e-12 and ws.sum() <= 1 + 1e-9
+
+# nothing after the rank day may change the picks
+m2 = {k: v.copy() for k, v in m.items()}
+for v in m2.values():
+    v.iloc[a:] = v.iloc[a:] * 7
+assert R.candidates(m2, r, a, sector, base).equals(d)
+
+# equity against a plain loop for ORIGINAL
+eq, tr, held = R.simulate(m, sector, "ORIGINAL", base)
+v = 1.0
+for r, a, b in ps:
+    w = R.weights(R.candidates(m, r, a, sector, base), "ORIGINAL")
+    g = 0
+    for t in w.index:
+        p = m["close"][t].iloc[a:b + 1].dropna()
+        if len(p) and np.isfinite(m["open"][t].iloc[a]):
+            g += w[t] * (p.iloc[-1] / m["open"][t].iloc[a] * (1 - R.COST) ** 2 - 1)
+    v *= 1 + g
+    assert abs(eq[cal[b]] / v - 1) < 1e-9
+assert eq.index.equals(cal[ps[0][0]:]) and eq.notna().all()
+x = tr[(tr.ticker == "S001") & (tr.month == "2016-06")]
+if len(x):
+    s = m["close"]["S001"].dropna().iloc[-1] / m["open"]["S001"][:"2016-06-01"].iloc[-1]
+    assert abs(x.ret.iloc[0] - (s * (1 - R.COST) ** 2 - 1)) < 1e-9
+assert "S001" not in set(tr[tr.month > "2016-06"].ticker)
+
+# verdict
+i = pd.bdate_range("2014-12-31", "2026-12-24")
+line = lambda x: pd.Series((1 + x) ** (np.arange(len(i)) / 261), index=i)
+assert R.verdict(line(.15), line(.10))[0] and not R.verdict(line(.12), line(.10))[0]
+crash = line(.20); crash.iloc[500:520] *= 0.5
+assert not R.verdict(crash, line(.10))[0]
+
+# whole report with a fake BigQuery client
+queries = []
+
+
+class Client:
+    def __init__(self, project=None): pass
+    def query(self, sql):
+        queries.append(sql)
+        out = pd.DataFrame({"ticker": names, "sector": [sector[t] for t in names]}) if "sector" in sql else df
+        return types.SimpleNamespace(to_dataframe=lambda: out.copy())
+
+
+import google.cloud  # noqa: E402
+fake = types.ModuleType("google.cloud.bigquery"); fake.Client = Client
+sys.modules["google.cloud.bigquery"] = fake; google.cloud.bigquery = fake
+assert R.main([]) == 0
+assert R.main(["drawdown"]) == 0                                     # also checks the P&L adds up
+assert not any(w in q.upper() for q in queries for w in ("INSERT ", "MERGE ", "UPDATE ", "DELETE ", "CREATE "))
+print("ROTATION CHECKS PASSED")
