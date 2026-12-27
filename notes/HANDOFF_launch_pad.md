@@ -461,3 +461,48 @@ no more than 2 points lower. **The drawdown was only 3.0 points smaller, so it f
 Suggested to the owner, not yet decided: paper trade the top 50 KEEP version and track the top 30 alongside it (the
 first 30 names of the same list). The owner said on 26 Dec that most of the money stays in NDQ. No more tests of
 portfolio size on these years.
+
+## 27 Dec 2026: new LP rule and Colab breakout tests, all failed
+
+### New LP rule (mode `lp-new`): failed
+
+The owner's redefined Launch Pad (rules in the docstring of `pipeline/lp_new.py`) against the live LP and a plain
+breakout (BO: buy-stop at the 5-day high), same stops and exits for all three. Pass bar, fixed before the runs:
+higher average R than both in at least 7 of the 11 years 2016–2026. **It beat both in 5 (2016–2019 and 2022).**
+It gave about 12 trades a month.
+
+| Average R | NEW | LP | BO |
+|---|---|---|---|
+| 2016–2020 (run 52104072858) | 0.35 | 0.31 | 0.30 |
+| 2021–2026 (run 52104124358) | 0.01 | 0.03 | 0.09 |
+
+Look-back 10 or 20 days and a looser EMA20 limit (1.5) didn't rescue it. A big red candle before the signal showed
+no steady pattern. Don't tune it and retest on the same years. The live LP rule stays.
+
+### Breakout in Colab (Script 2D): failed
+
+Same filters as the 9.98% LP base (ATR% 3.5–6.5, realistic fills, fixed earnings dates), 10 positions, Jan 2015 –
+Dec 2026. 2D v1.1.0 has the original exit (EMA10 − 5%). v1.2.0 adds the `EXIT_MODE` choices of 2B v2.8.1.
+
+| | CAGR | 2015–2020 / 2021–2026 | Max DD | 2026 |
+|---|---|---|---|---|
+| LP, original exit | 9.98% | 11.9% / 7.6% | −30.2% | +23.1% |
+| BO, original exit | 11.80% | 14.9% / 8.6% | −29.0% | −7.3% |
+| BO, original exit, 11 positions (information only) | 11.66% | 13.9% / 9.3% | −25.7% | −3.8% |
+| LP, `STOP_EMA_2_STAGES` | 9.99% | 7.7% / 11.9% | −31.8% | – |
+| BO, `STOP_EMA_2_STAGES` | 8.64% | 9.3% / 7.9% | −37.6% | −20.4% |
+
+- **BO, original exit.** Bar: CAGR at least 12.0%, drawdown no deeper than −30.2%, both halves better than LP. It met
+  all but the CAGR, so it narrowly failed. The lead over LP comes from 2020 (+61% against +29%); without 2020 they
+  finish level. Going from 11 positions to 10 moved single years by up to 10 points, so a gap of 1–2 points a year
+  is not evidence.
+- **BO, 5-day-low stop then EMA20.** Bar: CAGR at least 10.3%, drawdown no deeper than −32%. It failed both.
+- These replace the older 12.0% BO result above, which had no ATR% minimum and the old earnings dates.
+
+### Decisions
+
+- Keep the live LP. Don't replace it with the new rule or the breakout.
+- No more entry or exit tests on these years.
+- Suggested to the owner for real LP trades, not yet confirmed: `STOP_EMA_2_STAGES`, because its stop can sit with
+  the broker overnight and LP's CAGR was the same. Its path was worse, though: see "Exit tests" above (the stop
+  hurt trade by trade, no gain from 2017 to 2022, about 62% of the profit in 2025–26).
