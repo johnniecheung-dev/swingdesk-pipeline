@@ -506,3 +506,52 @@ Dec 2026. 2D v1.1.0 has the original exit (EMA10 − 5%). v1.2.0 adds the `EXIT_
 - Suggested to the owner for real LP trades, not yet confirmed: `STOP_EMA_2_STAGES`, because its stop can sit with
   the broker overnight and LP's CAGR was the same. Its path was worse, though: see "Exit tests" above (the stop
   hurt trade by trade, no gain from 2017 to 2022, about 62% of the profit in 2025–26).
+
+## 27 Dec 2026 (later): next-open sales are the new base; BO near EMA20 failed
+
+### `EMA_PCT` now sells at the next open
+
+Scripts 2B v2.9.0 and 2D v1.4.0 (`SELL_NEXT_OPEN = True`). The signal is unchanged: 2 closes in a row below the
+highest EMA10 − 5%, or the one-close crash exit after +20%. Before, the sale was at the triggering close, which
+can't be known in time. This is a correction, so it has no pass bar and the new numbers replace the old ones. Same
+filters and market data as the runs above, 10 positions, realistic fills.
+
+| | CAGR | 2015–2020 / 2021–2026 | Max DD | Win rate / payoff |
+|---|---|---|---|---|
+| LP, sold at the close (old) | 9.98% | 11.9% / 7.6% | −30.2% | 42.6% / 1.75× |
+| **LP, sold at the next open** | **9.67%** | 12.3% / 6.6% | −30.4% | 43.0% / 1.71× |
+| BO, sold at the close (old) | 11.80% | 14.9% / 8.6% | −29.0% | 42.4% / 1.77× |
+| **BO, sold at the next open** | **10.86%** | 11.6% / 10.0% | −27.0% | 42.7% / 1.77× |
+
+By year, next open (%):
+
+| | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| LP | 12.0 | 14.1 | 7.7 | 2.7 | 9.2 | 30.2 | −2.6 | −13.8 | 30.9 | −7.5 | 13.9 | 26.7 |
+| BO | 7.0 | 22.8 | −1.2 | 5.9 | 13.9 | 23.3 | 10.5 | −15.8 | 34.5 | 11.9 | 22.8 | 2.9 |
+
+- BO is still under its 12.0% bar and now trails LP in the first half. The two count as a tie.
+- Selling one night later moved BO's 2020 from +61.4% to +23.3% and its 2019 from −0.8% to +13.9%, most likely
+  because different trades fit in the 10 slots. Single years, and gaps of 1–2 points a year, are mostly noise.
+- This replaces the remark above that BO's lead comes from 2020: in this run BO trails LP in 2020.
+- `STOP_EMA_2_STAGES` already sold at the next open when its EMA20 trail triggered, so its numbers stand
+  (LP 9.99%, BO 8.64%).
+
+### BO only near EMA20: failed
+
+Script 2D v1.3.0: a breakout counts only if its close is within a set number of ATRs of EMA20. Sold at the close
+(old way). Bar: CAGR at least 12.0%, drawdown no deeper than −30.2%, both halves better than LP's 11.9% / 7.6%.
+The bar was agreed for a limit of 1.0×; **the owner's run used 1.3×.** The 1.0× version was not run.
+
+| | CAGR | 2015–2020 / 2021–2026 | Max DD | Trades | Fully invested days |
+|---|---|---|---|---|---|
+| BO, no limit | 11.80% | 14.9% / 8.6% | −29.0% | 2,409 | 40.1% |
+| BO, within 1.3× ATR of EMA20 | 5.89% | 3.0% / 8.7% | −34.5% | 1,142 | 20.3% |
+
+The limit left fewer and weaker trades (win rate 38.1%) and more cash. The drawdown ran from September 2016 to
+June 2020.
+
+### Decisions
+
+- LP base: 9.67% with `EMA_PCT`, 9.99% with `STOP_EMA_2_STAGES`. SPY made about 13.1% on price.
+- Keep LP; BO is not added to the live page. Recommended to the owner: no more entry or exit tests on these years.
