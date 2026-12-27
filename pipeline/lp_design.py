@@ -186,7 +186,8 @@ def ticker_rows(cd, ticker, first_day, last_day=None):
     return rows
 
 
-def compute_trades(df, first_day, last_day=None):
+def compute_trades(df, first_day, last_day=None, rows_fn=None):
+    rows_fn = rows_fn or ticker_rows
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"])
     for col in ["close", "high", "low", "open", "rs_rating", "rs_rating_3m", "volume", "rs_change_20d_pct"]:
@@ -205,7 +206,7 @@ def compute_trades(df, first_day, last_day=None):
         cd = H.series(data.sort_values("date"), bench).reset_index(drop=True)
         in_range = (cd["date"] >= first_day) & ((cd["date"] <= last_day) if last_day is not None else True)
         wl_days += int((cd["qualified"].to_numpy(bool) & np.asarray(in_range, dtype=bool)).sum())
-        rows.extend(ticker_rows(cd, ticker, first_day, last_day))
+        rows.extend(rows_fn(cd, ticker, first_day, last_day))
     return pd.DataFrame(rows), wl_days
 
 
