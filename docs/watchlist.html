@@ -141,6 +141,7 @@ td.muted, .muted { color: var(--text-secondary); }
 .pane .ptitle { position: absolute; top: 5px; left: 10px; right: 10px; pointer-events: none; z-index: 1; }
 .ptitle { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); margin: 0; display: flex; justify-content: space-between; gap: 8px; }
 .ptitle b { color: var(--text-primary); }
+@media (max-width: 640px) { .pane .ptitle { position: static; flex-wrap: wrap; gap: 2px 10px; padding: 5px 2px 0; } .pane .ptitle .legend { gap: 2px 10px; } }
 .chart svg { display: block; width: 100%; overflow: visible; }
 .chart text { font-size: 10.5px; fill: var(--text-secondary); }
 .chart text.end { font-weight: 600; fill: var(--text-primary); }
@@ -409,7 +410,7 @@ const PANEL_DEFS = [
   { id: 'price', h: 300, title: 'Price, EMAs and trailing stop' },
   { id: 'atrp', h: 80, title: 'ATR %', leg: [['--s2', 'ATR14 %'], ['--text-primary', '5-day average', 1]] },
   { id: 'atrx', h: 92, title: 'ATR multiples from SMA50 (green = quiet)', leg: [['--s1', '(Close − SMA50) ÷ ATR', 'bar'], ['--text-primary', '5-day average', 1]] },
-  { id: 'atr20', h: 80, title: 'ATR multiples from EMA20 (entry timing)', leg: [['--s6', '±1× near EMA20', 'bar'], ['--s4', '1–2× stretched', 'bar'], ['--s8', '>2× chasing', 'bar']] },
+  { id: 'atr20', h: 80, title: 'ATR multiples from EMA20 (entry timing)', leg: [['--s6', '±1× near EMA20', 'bar'], ['--s4', '1–2× stretched', 'bar'], ['--s8', '>2× chasing', 'bar'], ['--text-primary', '5-day average', 1]] },
   { id: 'rsl', h: 110, title: 'RS line vs SPY, with 21-day EMA' },
   { id: 'rsi', h: 88, title: 'RSI (14)' },
   { id: 'dist', h: 88, title: 'Distance from SMA50 / SMA200' },
@@ -493,7 +494,7 @@ function renderStock() {
   host.innerHTML = `<div class="legend">${priceLegend}</div><div class="tv">` +
     PANEL_DEFS.map(p => `<div class="pane"><div class="ptitle"><span>${p.title}</span>${legHtml(p)}</div><div class="chart" id="pc-${p.id}"></div></div>`).join('') + '</div>';
   const ma5 = a => a.map((_, i) => { if (i < 4) return null; let t = 0; for (let j = i - 4; j <= i; j++) { if (a[j] == null) return null; t += a[j]; } return t / 5; });
-  C.atrx5 ??= ma5(C.atrx); C.atrp5 ??= ma5(C.atrp);
+  C.atrx5 ??= ma5(C.atrx); C.atrp5 ??= ma5(C.atrp); C.a205 ??= ma5(C.a20);
   const W = document.getElementById('pc-price').clientWidth, m = { l: 44, r: 56 };
   const iw = W - m.l - m.r, cnt = N - S, stp = iw / cnt;
   const X = i => m.l + (i - S + 0.5) * stp;
@@ -516,7 +517,7 @@ function renderStock() {
     if (p.id === 'rs') { ext(C.rsr); lo = Math.max(0, Math.floor((lo - 3) / 5) * 5); hi = 100; tickFmt = v => v; nt = 1; }
     if (p.id === 'rsl') { ext(C.rsl, C.rse); const pd = (hi - lo) * 0.08; hi += pd; lo -= pd; tickFmt = v => v.toPrecision(3); }
     if (p.id === 'atrx') { ext(C.atrx); lo = Math.min(lo, -1); hi = Math.max(hi, 1); tickFmt = v => v + '×'; }
-    if (p.id === 'atr20') { ext(C.a20); lo = Math.min(lo, -1); hi = Math.max(hi, 2.5); tickFmt = v => v + '×'; nt = 2; }
+    if (p.id === 'atr20') { ext(C.a20, C.a205); lo = Math.min(lo, -1); hi = Math.max(hi, 2.5); tickFmt = v => v + '×'; nt = 2; }
     if (p.id === 'atrp') { ext(C.atrp); lo = Math.min(lo, 2); hi = Math.max(hi, 5); tickFmt = v => v + '%'; }
     if (p.id === 'rsi') { lo = 0; hi = 100; tickFmt = v => v; nt = 2; }
     if (p.id === 'dist') { ext(C.d50, C.d200); lo = Math.min(lo, 0); tickFmt = v => v + '%'; }
@@ -621,6 +622,7 @@ function renderStock() {
         g += `<rect x="${X(i) - bw / 2}" y="${Math.min(y, z)}" width="${bw}" height="${Math.max(0.5, Math.abs(y - z))}" fill="var(${a20c(v)})" fill-opacity=".7"/>`;
       }
       g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${z}" y2="${z}" stroke="var(--axis)"/>`;
+      g += `<path d="${linePath(C.a205, S, N, X, Y)}" fill="none" stroke="var(--text-primary)" stroke-width="1.5" stroke-dasharray="5 3"/>`;
       ends = [[C.a20[LE], a20c(C.a20[LE]), v => sgn(v, 2, '×')]];
     }
     if (p.id === 'atrp') {
@@ -681,7 +683,7 @@ function renderStock() {
       row('Change', sgn(pc, 2)) + row('Volume', vol(C.v[i])) + '<hr>' +
       row('EMA10', px(C.e10[i]), '--s2') + row('EMA20', px(C.e20[i]), '--s7') + row('SMA50', px(C.s50[i]), '--s3') + row('SMA200', px(C.s200[i]), '--text-primary') + row('Trailing stop', C.tstop?.[i] != null ? px(C.tstop[i]) + (C.tx.includes(i) ? ' ✕' : '') : '—', '--text-secondary') + '<hr>' +
       row('RS rating', C.rsr[i] ?? '—') + row('RS line vs EMA21', C.rsl[i] != null && C.rse[i] != null ? (C.rsl[i] >= C.rse[i] ? 'above' : 'below') : '—') +
-      row('ATR %  (5d avg)', `${f2(C.atrp[i])}%  (${f2(C.atrp5[i])}%)`) + row('× ATR from EMA20', sgn(C.a20[i], 2, '×')) + row('× ATR from SMA50  (5d avg)', `${sgn(C.atrx[i], 2, '×')}  (${sgn(C.atrx5[i], 2, '×')})`) + row('RSI', f1(C.rsi[i])) +
+      row('ATR %  (5d avg)', `${f2(C.atrp[i])}%  (${f2(C.atrp5[i])}%)`) + row('× ATR from EMA20  (5d avg)', `${sgn(C.a20[i], 2, '×')}  (${sgn(C.a205[i], 2, '×')})`) + row('× ATR from SMA50  (5d avg)', `${sgn(C.atrx[i], 2, '×')}  (${sgn(C.atrx5[i], 2, '×')})`) + row('RSI', f1(C.rsi[i])) +
       (day.length ? '<hr>' + row('Signals', pills(day)) : '');
     tip.style.display = 'block';
     const tw = tip.offsetWidth, th = tip.offsetHeight;
