@@ -43,7 +43,9 @@ Current LP conditions (all must hold on the day):
    previous 4 days.
 5. EMA10/EMA20 spread ≤ 3% of price on at least 4 of the last 5 days.
 
-The watchlist itself only includes stocks with RS ≥ 92 and ATR% ≥ 3.5, minus Index sector.
+The watchlist itself only includes stocks with RS ≥ 92 and ATR% ≥ 3.0, minus Index sector.
+(ATR% minimum lowered from 3.5 on 28 Dec 2026 at the owner's request; all tests in this note used 3.5 or no
+minimum. Watchlist days saved before the change keep the old limit unless `watchlist-backfill` is run.)
 
 ## Data available for measuring signal quality
 
