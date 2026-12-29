@@ -13,7 +13,7 @@ SPLIT_FLAGS_TABLE = f"{PROJECT}.{DATASET}.split_flags"
 SITE_DIR = "docs"
 
 # ── Download (Yahoo Finance) ────────────────────────────────────────────
-BACKFILL_NEW_YEARS      = 10     # history downloaded for a listed ticker with no stored bars
+BACKFILL_NEW_YEARS      = 15     # history downloaded for a listed ticker with no stored bars
 MIN_INTERVAL            = 0.5    # seconds between any two Yahoo requests (all threads)
 MAX_WORKERS             = 5
 MAX_RETRIES             = 3
