@@ -308,9 +308,7 @@ function loadFresh() {
   const done = f => {
     if ((HIST || WL).asof !== asof) return;            // another day was picked meanwhile
     FRESH = f;
-    if (!f && filt.sig === 'NEW') filt.sig = null;
-    renderTiles(); renderList();
-    if (!SEL && VIEW.length) select(VIEW[0].Ticker, true);
+    renderList();
   };
   if (!prev) { done(null); return; }
   fetch('history/' + prev + '.json').then(x => x.ok ? x.json() : Promise.reject()).then(j => {
@@ -328,7 +326,6 @@ function renderTiles() {
       val: ROWS.filter(r => r.today.includes(k)).length,
       sub: `${ROWS.filter(r => r.recent.includes(k)).length} in last 5 days`,
     })));
-  if (FRESH) tiles.splice(1, 0, { k: 'NEW', lbl: 'New on the list', val: FRESH.set.size, sub: `since ${fmtDate(FRESH.prev).replace(/,.*/, '')}` });
   document.getElementById('tiles').innerHTML = tiles.map(t =>
     `<button class="tile" type="button" data-k="${t.k}" aria-pressed="${filt.sig === t.k}">
        <div class="lbl">${t.lbl}</div><div class="val">${t.val}</div><div class="sub">${t.sub}</div></button>`).join('');
@@ -387,7 +384,7 @@ function renderList() {
   const q = filt.q.toLowerCase();
   const picked = KINDS.filter(k => filt[k]);           // both on = stocks in both lists
   VIEW = ROWS.filter(r =>
-    (!filt.sig || (filt.sig === 'TODAY' ? r.today.length : filt.sig === 'NEW' ? isNew(r) : r.today.includes(filt.sig))) &&
+    (!filt.sig || (filt.sig === 'TODAY' ? r.today.length : r.today.includes(filt.sig))) &&
     picked.every(k => MARKS[k].has[r.Ticker]) &&
     (!filt.sector || r.Sector === filt.sector) &&
     (!q || [r.Ticker, r.Industry, r.Specialty, r.Sector].join(' ').toLowerCase().includes(q)));
