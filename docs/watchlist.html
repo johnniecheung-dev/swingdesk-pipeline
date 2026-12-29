@@ -138,6 +138,7 @@ td.muted, .muted { color: var(--text-secondary); }
 .legend .ln { width: 16px; border-top: 2px solid; display: inline-block; }
 .legend .ln.dash { border-top-style: dashed; }
 .legend .bx { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.legend .bx.open { border: 1.5px solid; }
 .tv { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-top: 6px; }
 .pane { position: relative; padding: 0 8px; }
 .pane + .pane { border-top: 1px solid var(--border); }
@@ -481,7 +482,8 @@ const PANEL_DEFS = [
   { id: 'rs', h: 44, title: 'RS rating' },
 ];
 const LEGEND = [
-  ['bx', '--up', 'Up day'], ['bx', '--down', 'Down day'],
+  ['bx', '--up', 'Up vs prior close'], ['bx', '--down', 'Down vs prior close'],
+  ['bx open', '--text-secondary', 'Hollow: close above open'], ['bx', '--text-secondary', 'Solid: close below open'],
   ['ln dash', '--text-secondary', 'Trailing stop (3×ATR, only moves up) · ✕ closed below it'],
 ];
 
@@ -602,13 +604,13 @@ function renderStock() {
         const h = (C.v[i] || 0) / vmax * vh, up = C.c[i] >= (C.c[i - 1] ?? C.o[i]);
         g += `<rect x="${X(i) - stp * 0.35}" y="${vb - h}" width="${stp * 0.7}" height="${h}" fill="var(${up ? '--up' : '--down'})" fill-opacity=".22"/>`;
       }
-      // candles
+      // candles: colour = close vs the previous close (same as volume and % change), hollow = closed at or above its open
       const cw = Math.max(1, stp * 0.62);
       for (let i = S; i < N; i++) {
-        const o = C.o[i], c = C.c[i], up = c >= o, col = `var(${up ? '--up' : '--down'})`;
+        const o = C.o[i], c = C.c[i], col = `var(${c >= (C.c[i - 1] ?? o) ? '--up' : '--down'})`;
         const yT = Y(Math.max(o, c)), yB = Y(Math.min(o, c));
         g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(C.h[i])}" y2="${Y(C.l[i])}" stroke="${col}" stroke-width="1"/>`;
-        g += `<rect x="${X(i) - cw / 2}" y="${yT}" width="${cw}" height="${Math.max(1, yB - yT)}" fill="${up ? 'var(--surface)' : col}" stroke="${col}" stroke-width="1"/>`;
+        g += `<rect x="${X(i) - cw / 2}" y="${yT}" width="${cw}" height="${Math.max(1, yB - yT)}" fill="${c >= o ? 'var(--surface)' : col}" stroke="${col}" stroke-width="1"/>`;
       }
       // EMAs + stop
       for (const [k, v, w, dash] of [['s200', '--text-primary', 1.5], ['s50', '--s3', 1.5], ['e20', '--s7', 1.5], ['e10', '--s2', 1.5]])
