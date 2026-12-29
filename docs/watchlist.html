@@ -101,6 +101,8 @@ td.tk { font-weight: 700; }
 #list tr.gone { cursor: default; }
 #list tr.gone td { color: var(--text-secondary); font-weight: 400; }
 #list tr.gone b { opacity: .7; }
+#list tr.gone td.l { white-space: normal; }
+#list tr.gone small { display: block; font-size: .85em; opacity: .8; }
 @container (max-width: 385px) { th, td { padding-left: 3px; padding-right: 3px; } }
 td.muted, .muted { color: var(--text-secondary); }
 .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; margin-right: 2px; line-height: 17px; }
@@ -320,6 +322,30 @@ function fillSectors() {
 }
 fillSectors();
 
+// why a starred / held stock is off the live list: its chart file checked against the watchlist rules
+// (same rules as pipeline/watchlist.py). Loaded once per stock; the row is filled in when it arrives.
+const WHY = {};
+function whyOff(c) {
+  const i = c.d.length - 1, { rs, atr } = WL.criteria, out = [], f = v => v.toFixed(2);
+  if (c.d[i] < WL.asof) return `No price for ${fmtDate(WL.asof)}`;
+  const px = c.c[i], s50 = c.s50[i], s200 = c.s200[i], r = c.rsr[i], a = c.atrp[i];
+  if (r != null && r < rs) out.push(`RS ${r}, minimum is ${rs}`);
+  if (a != null && a < atr) out.push(`ATR% ${f(a)}, minimum is ${f(atr)}`);
+  if (s50 != null && px < s50 * 1.0001) out.push(`Closed below SMA50 (${f(px)} vs ${f(s50)})`);
+  if (s200 != null && px < s200) out.push(`Closed below SMA200 (${f(px)} vs ${f(s200)})`);
+  return out.join(' · ') || 'Reason not available';
+}
+function loadWhy(t) {
+  if (WHY[t]) return;
+  WHY[t] = 'Checking why…';
+  fetch('charts/' + encodeURIComponent(t) + '.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject())
+    .then(whyOff).catch(() => 'Reason not available').then(w => {
+      WHY[t] = w;
+      const el = document.querySelector(`#list [data-why="${CSS.escape(t)}"]`);
+      if (el) el.textContent = w;
+    });
+}
+
 function renderList() {
   const q = filt.q.toLowerCase();
   const picked = KINDS.filter(k => filt[k]);           // both on = stocks in both lists
@@ -347,7 +373,8 @@ function renderList() {
   const t = document.getElementById('list');
   const cols = COLS.filter(c => !c.show || c.show());
   t.innerHTML = `<thead><tr>${cols.map(c => `<th class="${c.c || ''}" data-k="${c.k}" ${c.t ? `title="${c.t}"` : ''} ${sort.k === c.k ? `aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${c.l}</th>`).join('')}</tr></thead>
-    <tbody>${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${cols.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}${gone.map(t => `<tr class="gone"><td class="tk">${markBtns(t)}<b>${esc(t)}</b></td><td class="l" colspan="${cols.length - 1}">${HIST ? 'Not on the list that day' : `Not on the watchlist · last seen ${esc(fmtDate(MARKS[picked[0]].has[t]))}`}</td></tr>`).join('')}${picked.length && !VIEW.length && !gone.length ? `<tr class="gone"><td class="l" colspan="${cols.length}">${none}</td></tr>` : ''}</tbody>`;
+    <tbody>${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${cols.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}${gone.map(t => `<tr class="gone"><td class="tk">${markBtns(t)}<b>${esc(t)}</b></td><td class="l" colspan="${cols.length - 1}">${HIST ? 'Not on the list that day' : `<span data-why="${esc(t)}">${esc(WHY[t] || 'Checking why…')}</span><small>Last on the list ${esc(fmtDate(MARKS[picked[0]].has[t]))}</small>`}</td></tr>`).join('')}${picked.length && !VIEW.length && !gone.length ? `<tr class="gone"><td class="l" colspan="${cols.length}">${none}</td></tr>` : ''}</tbody>`;
+  if (!HIST) gone.forEach(loadWhy);
   t.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.k;
     sort = sort.k === k ? { k, dir: -sort.dir } : { k, dir: ['Ticker', 'Industry', 'eDays'].includes(k) ? 1 : -1 };
