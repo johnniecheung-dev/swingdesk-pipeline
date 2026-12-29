@@ -150,11 +150,20 @@ td.muted, .muted { color: var(--text-secondary); }
 .chart text.sig { font-size: 10px; font-weight: 800; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
 
 .foot { color: var(--text-secondary); font-size: 11.5px; margin-top: 10px; }
-#tip { position: fixed; pointer-events: none; z-index: 10; display: none; background: color-mix(in srgb, var(--surface) 72%, transparent); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.10); padding: 8px 10px; font-size: 12px; min-width: 200px; }
-#tip .d { font-weight: 700; margin-bottom: 4px; }
-#tip .r { display: flex; justify-content: space-between; gap: 16px; }
-#tip .r span:first-child { color: var(--text-secondary); display: inline-flex; align-items: center; gap: 5px; }
-#tip hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+/* fixed readout: replaces the floating box */
+.read { font-size: 12px; padding: 6px 2px 0; display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
+.read > div { display: flex; flex-wrap: wrap; gap: 1px 12px; min-height: 19px; align-items: center; }
+.read span { white-space: nowrap; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
+.read b { color: var(--text-primary); font-weight: 600; }
+.read .ln { width: 12px; border-top: 2px solid; } .read .ln.dash { border-top-style: dashed; }
+.read .pill { margin: 0; color: var(--text-primary); } .read .pill i { flex: none; }
+.pv { font-weight: 400; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.pv b { color: var(--text-primary); }
+#panels { container-type: inline-size; }
+@container (max-width: 760px) { .pane .ptitle { position: static; flex-wrap: wrap; gap: 2px 10px; padding: 5px 2px 0; } }
+@container (max-width: 760px) { .pane .ptitle ~ .chart { margin-top: -14px; } .pane .ptitle .legend { flex-basis: 100%; } }
+@container (max-width: 480px) { .read > div { gap: 1px 9px; align-content: flex-start; } .read .top { min-height: 60px; } .read .ohlc { order: 1; flex-basis: 100%; gap: 9px; } .read .pill { order: 2; }
+  .read .ma { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; font-size: 11px; min-height: 38px; } .pv { display: block; margin: 0; white-space: nowrap; } }
 :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
 </style>
 </head>
@@ -202,7 +211,6 @@ td.muted, .muted { color: var(--text-secondary); }
 
   <p class="foot" id="foot"></p>
 </div>
-<div id="tip" role="tooltip"></div>
 
 <script src="watchlist_data.js"></script>
 <script>
@@ -436,16 +444,15 @@ const a20c = v => v == null ? '--text-secondary' : v > 2 ? '--s8' : v > 1 ? '--s
 const PANEL_DEFS = [
   { id: 'price', h: 300, title: 'Price, EMAs and trailing stop' },
   { id: 'atrp', h: 80, title: 'ATR %', leg: [['--s2', 'ATR14 %'], ['--text-primary', '5-day average', 1]] },
-  { id: 'atrx', h: 92, title: 'ATR multiples from SMA50 (green = quiet)', leg: [['--s1', '(Close − SMA50) ÷ ATR', 'bar'], ['--text-primary', '5-day average', 1]] },
-  { id: 'atr20', h: 80, title: 'ATR multiples from EMA20 (entry timing)', leg: [['--s6', '±1× near EMA20', 'bar'], ['--s4', '1–2× stretched', 'bar'], ['--s8', '>2× chasing', 'bar'], ['--text-primary', '5-day average', 1]] },
+  { id: 'atrx', h: 92, title: '× ATR from SMA50 (green = quiet)', leg: [['--s1', '(Close − SMA50) ÷ ATR', 'bar'], ['--text-primary', '5-day average', 1]] },
+  { id: 'atr20', h: 80, title: '× ATR from EMA20', leg: [['--s6', '±1× near EMA20', 'bar'], ['--s4', '1–2× stretched', 'bar'], ['--s8', '>2× chasing', 'bar'], ['--text-primary', '5-day average', 1]] },
   { id: 'rsl', h: 110, title: 'RS line vs SPY, with 21-day EMA' },
   { id: 'rsi', h: 88, title: 'RSI (14)' },
-  { id: 'dist', h: 88, title: 'Distance from SMA50 / SMA200' },
+  { id: 'dist', h: 88, title: 'From SMA50 / SMA200' },
   { id: 'rs', h: 44, title: 'RS rating' },
 ];
 const LEGEND = [
   ['bx', '--up', 'Up day'], ['bx', '--down', 'Down day'],
-  ['ln', '--s2', 'EMA10'], ['ln', '--s7', 'EMA20'], ['ln', '--s3', 'SMA50'], ['ln', '--text-primary', 'SMA200'],
   ['ln dash', '--text-secondary', 'Trailing stop (3×ATR, only moves up) · ✕ closed below it'],
 ];
 
@@ -519,7 +526,7 @@ function renderStock() {
   const host = document.getElementById('panels');
   const legHtml = p => p.leg ? `<span class="legend" style="margin:0">${p.leg.map(([v, l, t]) => `<span><i class="${t === 'bar' ? 'bx' : 'ln' + (t ? ' dash' : '')}" style="${t === 'bar' ? 'background' : 'border-color'}:var(${v})"></i>${l}</span>`).join('')}</span>` : '';
   host.innerHTML = `<div class="legend">${priceLegend}</div><div class="tv">` +
-    PANEL_DEFS.map(p => `<div class="pane"><div class="ptitle"><span>${p.title}</span>${legHtml(p)}</div><div class="chart" id="pc-${p.id}"></div></div>`).join('') + '</div>';
+    PANEL_DEFS.map(p => `<div class="pane">${p.id === 'price' ? '<div class="read" id="read"></div>' : `<div class="ptitle"><span>${p.title}<span class="pv" id="pv-${p.id}"></span></span>${legHtml(p)}</div>`}<div class="chart" id="pc-${p.id}"></div></div>`).join('') + '</div>';
   const ma5 = a => a.map((_, i) => { if (i < 4) return null; let t = 0; for (let j = i - 4; j <= i; j++) { if (a[j] == null) return null; t += a[j]; } return t / 5; });
   C.atrx5 ??= ma5(C.atrx); C.atrp5 ??= ma5(C.atrp); C.a205 ??= ma5(C.a20);
   const W = document.getElementById('pc-price').clientWidth, m = { l: 44, r: 56 };
@@ -535,7 +542,7 @@ function renderStock() {
   const hovers = [];
   for (const p of PANEL_DEFS) {
     const isLast = p === PANEL_DEFS[PANEL_DEFS.length - 1];
-    const H = p.h + 16 + (isLast ? 14 : 0), top = 24, bot = isLast ? 20 : 6, ih = H - top - bot;
+    const H = p.h + 16 + (isLast ? 14 : 0), top = p.id === 'price' ? 8 : 24, bot = isLast ? 20 : 6, ih = H - top - bot;
     let lo = Infinity, hi = -Infinity;
     const ext = (...arrs) => { for (const a of arrs) for (let i = S; i < N; i++) { const v = a[i]; if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } } };
     let body = '', refs = [], ends = [], tickFmt = v => String(+v.toFixed(4)), nt = 3;
@@ -697,29 +704,30 @@ function renderStock() {
     hovers.push(el);
   }
 
-  const tip = document.getElementById('tip');
+  // fixed readout: shows day i; the latest day (or the picked past day) when not pointing at a chart
+  const show = (i, at) => {
+    const pc = i > 0 ? (C.c[i] / C.c[i - 1] - 1) * 100 : null;
+    const day = Object.entries(SIG).filter(([, s]) => SETS[s.key].has(i)).map(([k]) => k);
+    const v = (k, x) => `<span>${k} <b>${x}</b></span>`, ln = (c, k, x, d) => `<span><i class="ln${d ? ' dash' : ''}" style="border-color:var(${c})"></i>${k} <b>${x}</b></span>`;
+    document.getElementById('read').innerHTML =
+      `<div class="top"><b>${fmtDate(C.d[i])}</b><span class="ohlc">${v('O', px(C.o[i]))}${v('H', px(C.h[i]))}${v('L', px(C.l[i]))}${v('C', px(C.c[i]))}</span><b style="color:var(${pc >= 0 ? '--up' : '--down'})">${sgn(pc, 2)}</b>${v('Vol', vol(C.v[i]))}${pills(day)}</div>` +
+      `<div class="ma">${ln('--s2', 'EMA10', px(C.e10[i]))}${ln('--s7', 'EMA20', px(C.e20[i]))}${ln('--s3', 'SMA50', px(C.s50[i]))}${ln('--text-primary', 'SMA200', px(C.s200[i]))}${ln('--text-secondary', 'Stop', C.tstop?.[i] != null ? px(C.tstop[i]) + (C.tx.includes(i) ? ' ✕' : '') : '—', 1)}</div>`;
+    const avg = (a, b) => `<b>${a}</b> (5d avg ${b})`;
+    const T = {
+      atrp: avg(f2(C.atrp[i]) + '%', f2(C.atrp5[i]) + '%'), atrx: avg(sgn(C.atrx[i], 2, '×'), sgn(C.atrx5[i], 2, '×')), atr20: avg(sgn(C.a20[i], 2, '×'), sgn(C.a205[i], 2, '×')),
+      rsl: C.rsl[i] != null && C.rse[i] != null ? `<b>${C.rsl[i] >= C.rse[i] ? 'above' : 'below'}</b>` : '—', rsi: `<b>${f1(C.rsi[i])}</b>`,
+      dist: `<b>${sgn(C.d50[i])}</b> / <b>${sgn(C.d200[i])}</b>`, rs: `<b>${C.rsr[i] ?? '—'}</b>`,
+    };
+    for (const k in T) document.getElementById('pv-' + k).innerHTML = T[k] + (at === 'pc-' + k ? ' · ' + fmtDate(C.d[i]) : '');
+  };
   const move = (ev, el) => {
     const rc = el.getBoundingClientRect();
     const i = Math.max(S, Math.min(LE, S + Math.floor((ev.clientX - rc.left - m.l) / stp)));
     for (const h of hovers) { const x = h.querySelector('.xh'); x.setAttribute('x1', X(i)); x.setAttribute('x2', X(i)); x.setAttribute('visibility', 'visible'); }
-    const pc = i > 0 ? (C.c[i] / C.c[i - 1] - 1) * 100 : null;
-    const day = Object.entries(SIG).filter(([, s]) => SETS[s.key].has(i)).map(([k]) => k);
-    const row = (k, v, c) => `<div class="r"><span>${c ? `<i class="pill" style="border:0;padding:0"><i style="background:var(${c})"></i></i>` : ''}${k}</span><b>${v}</b></div>`;
-    tip.innerHTML = `<div class="d">${fmtDate(C.d[i])}</div>` +
-      row('Open / High', `${px(C.o[i])} / ${px(C.h[i])}`) + row('Low / Close', `${px(C.l[i])} / ${px(C.c[i])}`) +
-      row('Change', sgn(pc, 2)) + row('Volume', vol(C.v[i])) + '<hr>' +
-      row('EMA10', px(C.e10[i]), '--s2') + row('EMA20', px(C.e20[i]), '--s7') + row('SMA50', px(C.s50[i]), '--s3') + row('SMA200', px(C.s200[i]), '--text-primary') + row('Trailing stop', C.tstop?.[i] != null ? px(C.tstop[i]) + (C.tx.includes(i) ? ' ✕' : '') : '—', '--text-secondary') + '<hr>' +
-      row('RS rating', C.rsr[i] ?? '—') + row('RS line vs EMA21', C.rsl[i] != null && C.rse[i] != null ? (C.rsl[i] >= C.rse[i] ? 'above' : 'below') : '—') +
-      row('ATR %  (5d avg)', `${f2(C.atrp[i])}%  (${f2(C.atrp5[i])}%)`) + row('× ATR from EMA20  (5d avg)', `${sgn(C.a20[i], 2, '×')}  (${sgn(C.a205[i], 2, '×')})`) + row('× ATR from SMA50  (5d avg)', `${sgn(C.atrx[i], 2, '×')}  (${sgn(C.atrx5[i], 2, '×')})`) + row('RSI', f1(C.rsi[i])) +
-      (day.length ? '<hr>' + row('Signals', pills(day)) : '');
-    tip.style.display = 'block';
-    const tw = tip.offsetWidth, th = tip.offsetHeight;
-    let lx = ev.clientX + 18, ly = ev.clientY - th / 2;
-    if (lx + tw > innerWidth - 8) lx = ev.clientX - tw - 18;
-    ly = Math.max(8, Math.min(innerHeight - th - 8, ly));
-    tip.style.left = lx + 'px'; tip.style.top = ly + 'px';
+    show(i, el.id);
   };
-  const leave = () => { tip.style.display = 'none'; for (const h of hovers) h.querySelector('.xh').setAttribute('visibility', 'hidden'); };
+  const leave = () => { show(L); for (const h of hovers) h.querySelector('.xh').setAttribute('visibility', 'hidden'); };
+  show(L);
   for (const el of hovers) {
     const hit = el.querySelector('.hit');
     hit.addEventListener('pointermove', ev => move(ev, el));
