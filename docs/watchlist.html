@@ -104,6 +104,7 @@ td.tk { font-weight: 700; }
 #list tr.gone td.l { white-space: normal; }
 #list tr.gone small { display: block; font-size: .85em; opacity: .8; }
 @container (max-width: 385px) { th, td { padding-left: 3px; padding-right: 3px; } }
+.newtag { display: inline-block; margin-left: 5px; padding: 0 4px; border-radius: 4px; font-size: 9.5px; font-weight: 700; line-height: 14px; vertical-align: 1px; color: var(--s1); background: color-mix(in srgb, var(--s1) 16%, transparent); }
 td.muted, .muted { color: var(--text-secondary); }
 .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; margin-right: 2px; line-height: 17px; }
 .pill i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
@@ -296,6 +297,28 @@ addEventListener('storage', e => {            // changed in another tab
   renderList(); if (SEL) renderStock();
 });
 
+// ── newcomers: on this day's list but not on the previous trading day's ──
+let DATES = [];           // days with a stored list, newest first
+let FRESH = null;         // {asof, prev, set}; null = not loaded, or no earlier day to compare with
+const isNew = r => !!FRESH && FRESH.set.has(r.Ticker);
+const newTag = r => isNew(r) ? `<span class="newtag" title="New: not on the list on ${esc(fmtDate(FRESH.prev))}">NEW</span>` : '';
+function loadFresh() {
+  const asof = (HIST || WL).asof, prev = DATES.find(d => d < asof);
+  if (FRESH?.asof === asof) return;
+  const done = f => {
+    if ((HIST || WL).asof !== asof) return;            // another day was picked meanwhile
+    FRESH = f;
+    if (!f && filt.sig === 'NEW') filt.sig = null;
+    renderTiles(); renderList();
+    if (!SEL && VIEW.length) select(VIEW[0].Ticker, true);
+  };
+  if (!prev) { done(null); return; }
+  fetch('history/' + prev + '.json').then(x => x.ok ? x.json() : Promise.reject()).then(j => {
+    const before = new Set(j.rows.map(r => r.Ticker));
+    done({ asof, prev, set: new Set(ROWS.map(r => r.Ticker).filter(t => !before.has(t))) });
+  }).catch(() => done(null));
+}
+
 let filt = { sig: null, q: '', sector: '', star: false, hold: false };
 function renderTiles() {
   const today = ROWS.filter(r => r.today.length).length;
@@ -305,6 +328,7 @@ function renderTiles() {
       val: ROWS.filter(r => r.today.includes(k)).length,
       sub: `${ROWS.filter(r => r.recent.includes(k)).length} in last 5 days`,
     })));
+  if (FRESH) tiles.splice(1, 0, { k: 'NEW', lbl: 'New on the list', val: FRESH.set.size, sub: `since ${fmtDate(FRESH.prev).replace(/,.*/, '')}` });
   document.getElementById('tiles').innerHTML = tiles.map(t =>
     `<button class="tile" type="button" data-k="${t.k}" aria-pressed="${filt.sig === t.k}">
        <div class="lbl">${t.lbl}</div><div class="val">${t.val}</div><div class="sub">${t.sub}</div></button>`).join('');
@@ -315,7 +339,7 @@ function renderTiles() {
 
 // ── list ──────────────────────────────────────────────────
 const COLS = [
-  { k: 'Ticker', l: 'Ticker', f: r => markBtns(r.Ticker) + esc(r.Ticker), c: 'tk' },
+  { k: 'Ticker', l: 'Ticker', f: r => markBtns(r.Ticker) + esc(r.Ticker) + newTag(r), c: 'tk' },
   { k: '_today', l: 'Today', f: r => pills(r.today), c: 'l', sv: r => r.today.length * 10 + r.recent.length },
   { k: '_recent', l: 'Last 5d', f: r => pills(r.recent.filter(x => !r.today.includes(x)), true), c: 'l c-recent', sv: r => r.recent.length },
   { k: 'RS', l: 'RS', f: r => f1(r.RS).replace('.0', '') },
@@ -363,7 +387,7 @@ function renderList() {
   const q = filt.q.toLowerCase();
   const picked = KINDS.filter(k => filt[k]);           // both on = stocks in both lists
   VIEW = ROWS.filter(r =>
-    (!filt.sig || (filt.sig === 'TODAY' ? r.today.length : r.today.includes(filt.sig))) &&
+    (!filt.sig || (filt.sig === 'TODAY' ? r.today.length : filt.sig === 'NEW' ? isNew(r) : r.today.includes(filt.sig))) &&
     picked.every(k => MARKS[k].has[r.Ticker]) &&
     (!filt.sector || r.Sector === filt.sector) &&
     (!q || [r.Ticker, r.Industry, r.Specialty, r.Sector].join(' ').toLowerCase().includes(q)));
@@ -793,13 +817,17 @@ split.addEventListener('keydown', e => {
 addEventListener('hashchange', () => { const t = decodeURIComponent(location.hash.slice(1)).toUpperCase(); if (t !== SEL && BY[t]) select(t, true); });
 
 function showDay() {
+  if (FRESH?.asof !== (HIST || WL).asof) FRESH = null;
   renderHead(); fillSectors(); renderTiles(); renderList();
   const keep = SEL && BY[SEL] ? SEL : VIEW[0]?.Ticker;
   if (keep) select(keep, true);
   else { SEL = null; ['sh', 'sdesc', 'stats', 'panels'].forEach(id => document.getElementById(id).innerHTML = ''); }
+  loadFresh();
 }
 const daySel = document.getElementById('day');
 fetch('history/dates.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(H => {
+  DATES = H.dates || [];
+  loadFresh();
   const dates = (H.dates || []).filter(d => d !== WL.asof);
   if (!dates.length) return;
   daySel.innerHTML = `<option value="">Today · ${esc(fmtDate(WL.asof))}</option>` +
