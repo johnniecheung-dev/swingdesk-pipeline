@@ -137,6 +137,7 @@ td.muted, .muted { color: var(--text-secondary); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend .ln { width: 16px; border-top: 2px solid; display: inline-block; }
 .legend .ln.dash { border-top-style: dashed; }
+.legend .dt { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .legend .bx { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .tv { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-top: 6px; }
 .pane { position: relative; padding: 0 8px; }
@@ -473,7 +474,7 @@ const PANEL_DEFS = [
   { id: 'atrp', h: 80, title: 'ATR %', leg: [['--s2', 'ATR14 %'], ['--text-primary', '5-day average', 1]] },
   { id: 'atrx', h: 92, title: '× ATR from SMA50 (green = quiet)', leg: [['--s1', '(Close − SMA50) ÷ ATR', 'bar'], ['--text-primary', '5-day average', 1]] },
   { id: 'atr20', h: 80, title: '× ATR from EMA20', leg: [['--s6', '±1× near EMA20', 'bar'], ['--s4', '1–2× stretched', 'bar'], ['--s8', '>2× chasing', 'bar'], ['--text-primary', '5-day average', 1]] },
-  { id: 'rsl', h: 110, title: 'RS line vs SPY, with 21-day EMA' },
+  { id: 'rsl', h: 110, title: 'RS line vs SPY', leg: [['--s1', 'RS line'], ['--s8', '21-day EMA'], ['--s6', 'New high', 'dot'], ['--s5', 'Leads price', 'dot'], ['--s1', 'Crosses above EMA', 'tri']] },
   { id: 'rsi', h: 88, title: 'RSI (14)' },
   { id: 'dist', h: 88, title: 'From SMA50 / SMA200' },
   { id: 'rs', h: 44, title: 'RS rating' },
@@ -550,7 +551,9 @@ function renderStock() {
     Object.entries(SIG).map(([k, s]) => `<span><i class="bx" style="background:var(${s.v})"></i>${k} = ${s.name}</span>`).join('');
 
   const host = document.getElementById('panels');
-  const legHtml = p => p.leg ? `<span class="legend" style="margin:0">${p.leg.map(([v, l, t]) => `<span><i class="${t === 'bar' ? 'bx' : 'ln' + (t ? ' dash' : '')}" style="${t === 'bar' ? 'background' : 'border-color'}:var(${v})"></i>${l}</span>`).join('')}</span>` : '';
+  const legIcon = (v, t) => t === 'tri' ? `<svg width="10" height="9" viewBox="0 0 10 9" aria-hidden="true"><path d="M5,1L9,8H1Z" fill="var(--surface)" stroke="var(${v})" stroke-width="1.2"/></svg>`
+    : `<i class="${t === 'bar' ? 'bx' : t === 'dot' ? 'dt' : 'ln' + (t ? ' dash' : '')}" style="${t === 'bar' || t === 'dot' ? 'background' : 'border-color'}:var(${v})"></i>`;
+  const legHtml = p => p.leg ? `<span class="legend" style="margin:0">${p.leg.map(([v, l, t]) => `<span>${legIcon(v, t)}${l}</span>`).join('')}</span>` : '';
   host.innerHTML = `<div class="legend">${priceLegend}</div><div class="tv">` +
     PANEL_DEFS.map(p => `<div class="pane">${p.id === 'price' ? '<div class="read" id="read"></div>' : `<div class="ptitle"><span>${p.title}<span class="pv" id="pv-${p.id}"></span></span>${legHtml(p)}</div>`}<div class="chart" id="pc-${p.id}"></div></div>`).join('') + '</div>';
   const ma5 = a => a.map((_, i) => { if (i < 4) return null; let t = 0; for (let j = i - 4; j <= i; j++) { if (a[j] == null) return null; t += a[j]; } return t / 5; });
@@ -744,7 +747,7 @@ function renderStock() {
     const avg = (a, b) => `<b>${a}</b> (5d avg ${b})`;
     const T = {
       atrp: avg(f2(C.atrp[i]) + '%', f2(C.atrp5[i]) + '%'), atrx: avg(sgn(C.atrx[i], 2, '×'), sgn(C.atrx5[i], 2, '×')), atr20: avg(sgn(C.a20[i], 2, '×'), sgn(C.a205[i], 2, '×')),
-      rsl: C.rsl[i] != null && C.rse[i] != null ? `<b>${C.rsl[i] >= C.rse[i] ? 'above' : 'below'}</b>` : '—', rsi: `<b>${f1(C.rsi[i])}</b>`,
+      rsl: C.rsl[i] != null && C.rse[i] != null ? `<b>${C.rsl[i] >= C.rse[i] ? 'above' : 'below'} EMA21</b>` : '—', rsi: `<b>${f1(C.rsi[i])}</b>`,
       dist: `<b>${sgn(C.d50[i])}</b> / <b>${sgn(C.d200[i])}</b>`, rs: `<b>${C.rsr[i] ?? '—'}</b>`,
     };
     for (const k in T) document.getElementById('pv-' + k).innerHTML = T[k] + (at === 'pc-' + k ? ' · ' + fmtDate(C.d[i]) : '');
