@@ -69,6 +69,12 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
 .keys { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
 .keys button { font: inherit; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-primary); padding: 3px 10px; cursor: pointer; }
 .keys button[aria-pressed="false"] { color: var(--text-secondary); text-decoration: line-through; opacity: .6; }
+.trendhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 4px; }
+.range { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.range button { font: inherit; font-size: 12.5px; border: 0; background: var(--surface); color: var(--text-secondary); padding: 5px 12px; cursor: pointer; }
+.range button + button { border-left: 1px solid var(--border); }
+.range button[aria-pressed="true"] { background: var(--bg); color: var(--text-primary); font-weight: 600; }
+.range button:focus-visible { outline-offset: -2px; }
 .ln { width: 16px; border-top: 2.5px solid; display: inline-block; flex: none; }
 .ln.dash { border-top-style: dashed; }
 #tip .r span:first-child { display: inline-flex; align-items: center; gap: 6px; }
@@ -90,7 +96,8 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
   </header>
 
   <section class="card sectors trend" id="trend" hidden>
-    <h2>Sector trend</h2>
+    <div class="trendhead"><h2>Sector trend</h2>
+      <div class="range" id="range" role="group" aria-label="Chart period"><button type="button" data-r="6m" aria-pressed="true">6 months</button><button type="button" data-r="1y" aria-pressed="false">1 year</button><button type="button" data-r="2y" aria-pressed="false">2 years</button></div></div>
     <div class="muted" style="font-size:12.5px" id="trendnote"></div>
     <div class="keys" id="keys" role="group" aria-label="Show or hide sectors"></div>
     <div id="trendchart"></div>
@@ -124,7 +131,9 @@ function renderSectors() {
 }
 
 // ── sector trend: all sectors in one chart ───────────────
-const BEFORE = 126, AFTER = 10;   // trading days: 6 months up to the shown day, up to 2 weeks after it
+const AFTER = 10;                 // trading days shown after a past day (2 weeks)
+const RANGES = { '6m': [126, '6 months'], '1y': [252, '12 months'], '2y': [504, '24 months'] };   // trading days up to the shown day
+let RANGE = '6m';
 const STYLE = {                   // fixed per sector: [colour, dashed]
   'Technology': ['--s1'], 'Healthcare': ['--s2'], 'Industrials': ['--s3'], 'Communication Services': ['--s4'],
   'Consumer Cyclical': ['--s5'], 'Basic Materials': ['--s6'], 'Financial Services': ['--s7'], 'Energy': ['--s8'],
@@ -140,12 +149,14 @@ function renderTrend() {
   const L = TREND ? TREND.dates.indexOf(ASOF) : -1;
   box.hidden = L < 0; tip.style.display = 'none';
   if (L < 0) return;
-  const S = Math.max(0, L - BEFORE + 1), E = Math.min(TREND.dates.length - 1, L + AFTER);
+  const [before, label] = RANGES[RANGE];
+  const S = Math.max(0, L - before + 1), E = Math.min(TREND.dates.length - 1, L + AFTER);
   const days = TREND.dates.slice(S, E + 1), n = days.length, at = L - S, past = L < E;
   const all = Object.entries(TREND.sectors).map(([s, v]) => ({ s, v: v.slice(S, E + 1) }))
     .filter(o => o.v.some(x => x)).sort((a, b) => b.v[at] - a.v[at] || a.s.localeCompare(b.s));
   document.getElementById('trendnote').textContent = 'Number of qualified stocks per day. Click a sector to hide or show it. ' + (past
-    ? `6 months before and up to 2 weeks after; the dashed line marks ${fmtDate(ASOF)}.` : 'Last 6 months.');
+    ? `${label} before and up to 2 weeks after; the dashed line marks ${fmtDate(ASOF)}.` : `Last ${label}.`) +
+    (L + 1 < before - 10 ? ` History starts ${fmtDate(TREND.dates[0])}.` : '');
   const keys = document.getElementById('keys');
   keys.innerHTML = all.map((o, k) => `<button type="button" data-k="${k}" aria-pressed="${!OFF.has(o.s)}">${swatch(o.s)}${esc(o.s)}</button>`).join('');
 
@@ -157,10 +168,13 @@ function renderTrend() {
   const X = i => m.l + (n > 1 ? i / (n - 1) * iw : iw / 2), Y = v => m.t + (1 - v / top) * ih;
   let g = '';
   for (let v = 0; v <= top; v += step) g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 7}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
-  let lastX = -99;
-  for (let i = 1; i < n; i++) if (days[i].slice(0, 7) !== days[i - 1].slice(0, 7) && X(i) - lastX > 34 && X(i) < m.l + iw - 8) {
-    lastX = X(i); const d = new Date(days[i] + 'T00:00:00');
-    g += `<text x="${X(i)}" y="${H - 7}" text-anchor="middle">${d.toLocaleDateString('en-US', { month: 'short' })}${wide && d.getMonth() === 0 ? ' ' + d.getFullYear() : ''}</text>`;
+  // month labels: every 1, 2, 3 or 6 months, whichever fits, always counted from January
+  const every = [1, 2, 3, 6].find(k => iw / (n / 21) * k >= (wide ? 52 : 34)) || 12;
+  for (let i = 1; i < n; i++) if (days[i].slice(0, 7) !== days[i - 1].slice(0, 7) && X(i) < m.l + iw - 8) {
+    const d = new Date(days[i] + 'T00:00:00'), jan = d.getMonth() === 0;
+    if (d.getMonth() % every) continue;
+    const mon = d.toLocaleDateString('en-US', { month: 'short' });
+    g += `<text x="${X(i)}" y="${H - 7}" text-anchor="middle">${!jan ? mon : wide ? mon + ' ' + d.getFullYear() : d.getFullYear()}</text>`;
   }
   [...secs].reverse().forEach(o => {
     const [c, dash] = styleOf(o.s);
@@ -205,6 +219,12 @@ function renderTrend() {
   hit.addEventListener('pointerleave', () => { tip.style.display = 'none'; hv.innerHTML = ''; focus(null); });
 }
 fetch('history/sectors.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(T => { TREND = T; renderTrend(); }).catch(() => {});
+document.getElementById('range').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  RANGE = b.dataset.r;
+  document.querySelectorAll('#range button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  renderTrend();
+});
 let rt, rw = innerWidth;
 addEventListener('resize', () => { if (innerWidth === rw) return; rw = innerWidth; clearTimeout(rt); rt = setTimeout(renderTrend, 120); });
 
