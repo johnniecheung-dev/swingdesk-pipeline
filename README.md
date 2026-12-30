@@ -94,7 +94,8 @@ Use **site-only** when a change needs new numbers (anything in `pipeline/`).
 
 - Every run measures all listed stocks by `company_profile.specialty` (`pipeline/groups.py` → `docs/history/groups.json`):
   share above EMA20, above SMA50, with the RS line above its 21-day EMA, and the median 1-month return vs SPY.
-- Leading = all four pass, Mixed = 2 or 3, Lagging = 0 or 1. Settings: `GROUP_*` in `pipeline/config.py`. The labels are a
+- Leading = all four pass, Mixed = 2 or 3, Lagging = 0 or 1. The median RS rating is shown for
+  context and is not part of the label. Settings: `GROUP_*` in `pipeline/config.py`. The labels are a
   guide to where to look; they have not been backtested.
 - If this step fails, the run carries on and the page hides the table. **group-strength** runs it read-only.
 

@@ -8,6 +8,7 @@ Every listed stock counts, not only the watchlist. Per group, on the latest day 
   3. % with an RS line (close / SPY) above its 21-day EMA
   4. median 1-month (21 trading days) return minus SPY's, in points
 Score = how many of the four pass: 1-3 at GROUP_PASS_PCT or more, 4 above 0.
+Also the median RS rating (1-99, looks back over many months), shown for context and not part of the score.
 """
 import json
 import sys
@@ -26,7 +27,7 @@ def query_sql(day):
     """Closes for about 9 months: enough for the 50-day average and settled EMAs on both days compared."""
     skip = ", ".join(f"'{t}'" for t in C.BREADTH_EXCLUDE if t != C.RS_LINE_BENCHMARK)
     return f"""
-    SELECT m.ticker, m.date, m.close, cp.sector, TRIM(cp.specialty) AS specialty
+    SELECT m.ticker, m.date, m.close, m.rs_rating, cp.sector, TRIM(cp.specialty) AS specialty
     FROM `{C.PRICE_TABLE}` m
     LEFT JOIN (SELECT ticker, ANY_VALUE(sector) AS sector, ANY_VALUE(specialty) AS specialty,
                       LOGICAL_OR(COALESCE(delisted, FALSE)) AS delisted
@@ -61,7 +62,7 @@ def _measure(s):
 
 
 def compute(df, day):
-    """df: ticker, date, close, sector, specialty. Returns (json-ready dict, summary)."""
+    """df: ticker, date, close, rs_rating, sector, specialty. Returns (json-ready dict, summary)."""
     day = pd.Timestamp(day)
     d = df.assign(date=pd.to_datetime(df["date"]), close=pd.to_numeric(df["close"], errors="coerce"))
     px = d.pivot(index="date", columns="ticker", values="close").sort_index().astype(float)
@@ -79,6 +80,8 @@ def compute(df, day):
     info = d.drop_duplicates("ticker").set_index("ticker")
     group = info["specialty"].reindex(both)
     group = group[group.notna() & (group != "")]
+    last = d[d["date"] == day].drop_duplicates("ticker").set_index("ticker")
+    rs = pd.to_numeric(last["rs_rating"], errors="coerce").astype(float).reindex(both)    # none under a year of prices
     out, small = [], 0
     for name, g in group.groupby(group):
         t = g.index
@@ -88,9 +91,10 @@ def compute(df, day):
         a, score = _measure(now.loc[t])
         b, was_score = _measure(was.loc[t])
         rows = now.loc[t].sort_values("vs", ascending=False)
+        med = rs.loc[t].median()
         sector = info["sector"].reindex(t).mode()
         out.append({"name": name, "sector": sector.iloc[0] if len(sector) else None, "n": len(t), "now": a, "was": b,
-                    "score": score, "wasScore": was_score,
+                    "score": score, "wasScore": was_score, "rs": None if pd.isna(med) else int(round(med)),
                     "stocks": [[k, round(float(r.vs), 1), int(r.ema20 and r.sma50 and r.rsline)]
                                for k, r in zip(rows.index, rows.itertuples())]})
     if not out:
@@ -122,7 +126,7 @@ def main():
     rep.section(f"Group strength {day} (read-only trial)", [f"{k}: {v}" for k, v in s.items()])
     rep.table("Groups", pd.DataFrame([{"score": g["score"], "was": g["wasScore"], "group": g["name"], "sector": g["sector"],
                                        "stocks": g["n"], "EMA20 %": g["now"][0], "SMA50 %": g["now"][1],
-                                       "RS line %": g["now"][2], "1m vs SPY": g["now"][3]} for g in data["groups"]]), max_rows=200)
+                                       "RS line %": g["now"][2], "1m vs SPY": g["now"][3], "RS": g["rs"]} for g in data["groups"]]), max_rows=200)
     rep.section("File size", [f"{len(json.dumps(data, separators=(',', ':'))) / 1024:.0f} KB"])
     rep.write()
     return 0

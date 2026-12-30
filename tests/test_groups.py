@@ -8,10 +8,10 @@ days = pd.bdate_range(end="2026-12-29", periods=180)
 flat, up, down = np.full(180, 100.0), 100 * 1.004 ** np.arange(180), 100 * 0.996 ** np.arange(180)
 turn = np.r_[down[:172], down[171] * 1.12 ** np.arange(1, 9)]              # falls, then jumps in the last 8 days
 frames = []
-def add(t, px, spec, sector="Technology", d=days): frames.append(pd.DataFrame({"ticker": t, "date": d, "close": px, "sector": sector, "specialty": spec}))
+def add(t, px, spec, sector="Technology", d=days, rs=50.0): frames.append(pd.DataFrame({"ticker": t, "date": d, "close": px, "rs_rating": rs, "sector": sector, "specialty": spec}))
 add("SPY", flat, None, "Index")
-for i in range(10): add(f"UP{i}", up * (1 + i / 100), "Rising")
-for i in range(8): add(f"DN{i}", down, "Falling")
+for i in range(10): add(f"UP{i}", up * (1 + i / 100), "Rising", rs=None if i == 9 else 90.0 + i)
+for i in range(8): add(f"DN{i}", down, "Falling", rs=None)
 for i in range(8): add(f"TN{i}", turn, "Turning")
 for i in range(5): add(f"HF{i}", up, "Half"); add(f"HG{i}", down, "Half")
 for i in range(7): add(f"SM{i}", up, "Small")
@@ -28,6 +28,7 @@ assert g["Half"]["now"][:3] == [50, 50, 50] and g["Half"]["score"] <= 1
 assert out["groups"][-1]["name"] == "Falling" and out["groups"][0]["score"] == 4
 assert s["stocks without a specialty"] == 1 and s[f"groups under {C.GROUP_MIN_STOCKS} stocks (left out)"] == 1
 assert len(g["Rising"]["stocks"]) == 10 and g["Rising"]["stocks"][0][2] == 1
+assert g["Rising"]["rs"] == 94 and g["Falling"]["rs"] is None and g["Half"]["rs"] == 50     # median; stocks without RS skipped
 json.dumps(out, allow_nan=False)
 
 class Q:

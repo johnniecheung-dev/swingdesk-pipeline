@@ -297,6 +297,7 @@ document.getElementById('themeBtn').addEventListener('click', () => {
 // ── group strength (latest day only) ──────────────────────
 let GS = null, GB = null; const GOPEN = new Set(); let gsort = null;
 const TOPN = 10, MAXCHIPS = 40; let GALL = false; const LABEL = s => s === 4 ? ['Leading', '--s6'] : s >= 2 ? ['Mixed', '--s4'] : ['Lagging', '--s8'];
+const gval = (g, i) => i < 4 ? g.now[i] : g.rs ?? -1;     // columns 0-3 = the checks, 4 = median RS rating
 const avg3 = v => (v[0] + v[1] + v[2]) / 3;
 const sgn1 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
 function renderGroups() {
@@ -306,21 +307,21 @@ function renderGroups() {
   const b = GB && GB.find(x => x.date === GS.asof), lead = GS.groups.filter(g => g.score === 4).length;
   document.getElementById('gsmk').innerHTML = (b ? `Market: <b>${esc(b.regime)}</b> · breadth <b>${b.pct_ma50.toFixed(1)}%</b> · ` : '') + `<b>${lead} of ${GS.groups.length}</b> groups are leading`;
   let rows = [...GS.groups];
-  if (gsort != null) rows.sort((x, y) => y.now[gsort] - x.now[gsort]);
+  if (gsort != null) rows.sort((x, y) => gval(y, gsort) - gval(x, gsort));
   if (!GALL) rows = rows.slice(0, TOPN);
-  const H = ['> EMA20', '> SMA50', 'RS line up', '1 month vs SPY'];
+  const H = ['> EMA20', '> SMA50', 'RS line up', '1 month vs SPY', 'RS rating'];
   document.getElementById('gstab').innerHTML = `<thead><tr><th>Group</th><th style="text-align:left"><button type="button" data-s="">Label${gsort == null ? ' ▾' : ''}</button></th>${H.map((h, i) => `<th><button type="button" data-s="${i}">${h}${gsort === i ? ' ▾' : ''}</button></th>`).join('')}<th>${GS.back} days ago</th></tr></thead><tbody>` +
     rows.map(g => {
       const [l, c] = LABEL(g.score), d = avg3(g.now) - avg3(g.was), ar = d >= 10 ? '▲' : d <= -10 ? '▼' : '▬', open = GOPEN.has(g.name);
       return `<tr class="g" data-g="${esc(g.name)}"><td><button type="button" class="nm" aria-expanded="${open}">${esc(g.name)}<small>${g.n} stocks</small></button></td>` +
         `<td style="text-align:left"><span class="lb"><i style="background:var(${c})"></i>${l} <span title="${d >= 10 ? 'Stronger' : d <= -10 ? 'Weaker' : 'About the same as'} ${Math.abs(d) >= 10 ? 'than ' : ''}${GS.back} days ago">${ar}</span></span></td>` +
-        g.now.map((v, i) => `<td class="${(i < 3 ? v >= GS.pass : v > 0) ? '' : 'miss'}">${i < 3 ? v + '%' : sgn1(v)}</td>`).join('') + `<td class="miss">${LABEL(g.wasScore)[0]}</td></tr>` +
-        (open ? `<tr class="sub"><td colspan="7"><div class="chips">${g.stocks.slice(0, MAXCHIPS).map(([k, v, ok]) => `<span class="${ok ? '' : 'off'}"><b>${esc(k)}</b> ${sgn1(v)}</span>`).join('')}${g.stocks.length > MAXCHIPS ? `<em>and ${g.stocks.length - MAXCHIPS} weaker</em>` : ''}</div></td></tr>` : '');
+        g.now.map((v, i) => `<td class="${(i < 3 ? v >= GS.pass : v > 0) ? '' : 'miss'}">${i < 3 ? v + '%' : sgn1(v)}</td>`).join('') + `<td class="${g.rs >= 50 ? '' : 'miss'}">${g.rs ?? '—'}</td><td class="miss">${LABEL(g.wasScore)[0]}</td></tr>` +
+        (open ? `<tr class="sub"><td colspan="8"><div class="chips">${g.stocks.slice(0, MAXCHIPS).map(([k, v, ok]) => `<span class="${ok ? '' : 'off'}"><b>${esc(k)}</b> ${sgn1(v)}</span>`).join('')}${g.stocks.length > MAXCHIPS ? `<em>and ${g.stocks.length - MAXCHIPS} weaker</em>` : ''}</div></td></tr>` : '');
     }).join('') + '</tbody>';
   const more = document.getElementById('gsmore');
   more.hidden = GS.groups.length <= TOPN;
   more.textContent = GALL ? `Show the top ${TOPN} only` : `Show all ${GS.groups.length} groups`;
-  document.getElementById('gsnote').textContent = `Every listed stock counts, not only the watchlist. Share of each group's stocks above their 20-day EMA, above their 50-day average, and with an RS line above its 21-day EMA; then the typical 1-month return minus SPY's, in points. Leading = at least ${GS.pass}% on all three and ahead of SPY; Mixed = 2 or 3 of the 4; Lagging = 0 or 1. ▲ ▼ = stronger or weaker than ${GS.back} trading days ago. Click a group for its stocks (return vs SPY; faded = fails a check).`;
+  document.getElementById('gsnote').textContent = `Every listed stock counts, not only the watchlist. Share of each group's stocks above their 20-day EMA, above their 50-day average, and with an RS line above its 21-day EMA; then the typical 1-month return minus SPY's, in points. Leading = at least ${GS.pass}% on all three and ahead of SPY; Mixed = 2 or 3 of the 4; Lagging = 0 or 1. ▲ ▼ = stronger or weaker than ${GS.back} trading days ago. RS rating = the group's median (1–99, 50 = average stock); it looks back over many months and is not part of the label. Click a group for its stocks (return vs SPY; faded = fails a check).`;
 }
 document.getElementById('gstab').addEventListener('click', ev => {
   const s = ev.target.closest('[data-s]'), g = ev.target.closest('tr.g');
