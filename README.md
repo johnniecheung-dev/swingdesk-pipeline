@@ -97,6 +97,7 @@ Use **site-only** when a change needs new numbers (anything in `pipeline/`).
 - Leading = all four pass, Mixed = 2 or 3, Lagging = 0 or 1. The median RS rating is shown for
   context and is not part of the label. Settings: `GROUP_*` in `pipeline/config.py`. The labels are a
   guide to where to look; they have not been backtested.
+- Default order: number of checks passed, then 1-month return vs SPY.
 - If this step fails, the run carries on and the page hides the table. **group-strength** runs it read-only.
 
 ## Historical watchlist (Day menu)

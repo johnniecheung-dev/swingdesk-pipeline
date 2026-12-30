@@ -30,6 +30,10 @@ assert s["stocks without a specialty"] == 1 and s[f"groups under {C.GROUP_MIN_ST
 assert len(g["Rising"]["stocks"]) == 10 and g["Rising"]["stocks"][0][2] == 1
 assert g["Rising"]["rs"] == 94 and g["Falling"]["rs"] is None and g["Half"]["rs"] == 50     # median; stocks without RS skipped
 json.dumps(out, allow_nan=False)
+row = lambda name, score, now: {"name": name, "score": score, "now": now}      # order: score, 1 month vs SPY, percentages, name
+rows = [row("Mixed", 3, [100, 100, 50, 30.0]), row("Broad", 4, [100, 85, 92, 4.7]), row("Strong", 4, [100, 82, 88, 10.8]),
+        row("TieB", 4, [70, 70, 70, 4.7]), row("TieA", 4, [70, 70, 70, 4.7])]
+assert [r["name"] for r in sorted(rows, key=G._order)] == ["Strong", "Broad", "TieA", "TieB", "Mixed"]
 
 class Q:
     def __init__(self, d): self.d = d
