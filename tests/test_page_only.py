@@ -24,6 +24,11 @@ site(); files, s = P.collect(base, pause=0)
 assert s == {"day": days[0], "days": 2, "charts": 39, "missing": ["charts/T39.json"]}, s
 assert len(files) == 4 + 2 + 39 and files["data.json"] == open(os.path.join(root, "data.json")).read()
 
+# group strength is optional: copied when it is from the same day, left out when missing or older
+put("history/groups.json", {"asof": days[0], "groups": []}); files, _ = P.collect(base, pause=0); assert P.GROUPS in files
+put("history/groups.json", {"asof": days[1], "groups": []}); files, _ = P.collect(base, pause=0); assert P.GROUPS not in files
+os.remove(os.path.join(root, "history/groups.json"))
+
 def stops(why, change):
     site(); change()
     out = tempfile.mkdtemp(); P.SITE_DIR = out; os.environ["SITE_URL"] = base; os.environ.pop("GITHUB_STEP_SUMMARY", None)

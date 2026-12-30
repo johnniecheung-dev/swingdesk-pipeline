@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 SITE_DIR = "docs"
 WORKERS = 16
 TRIES = 3
+GROUPS = "history/groups.json"
 MAX_MISSING_CHARTS = 0.05   # a few past tickers have no chart; more than this means the copy is not complete
 
 
@@ -68,6 +69,10 @@ def collect(base, pause=2):
     if not (breadth_day == wl_day == dates["live"] == trend_day):
         raise RuntimeError(f"live files are from different days: breadth {breadth_day}, watchlist {wl_day}, "
                            f"history {dates['live']}, sectors {trend_day}")
+
+    groups = fetch(base, GROUPS, stamp, pause)              # optional: a nightly run may have left it out
+    if groups is not None and json.loads(groups)["asof"] == breadth_day:
+        files[GROUPS] = groups
 
     need([f"history/{d}.json" for d in dates["dates"]])
     tickers = set()

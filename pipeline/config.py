@@ -127,3 +127,8 @@ PP_NEAR_HIGH_PCT     = 15.0
 PP_MAX_ATR_EXTENSION = 2.0
 PP_COOLDOWN_BARS     = 5
 PP_REQUIRE_UPTREND   = True
+
+# ── Group strength (Sectors & Groups page; groups = company_profile.specialty) ──
+GROUP_MIN_STOCKS   = 8     # smaller groups are left out: one stock would swing the result
+GROUP_PASS_PCT     = 60    # a share at or above this % passes
+GROUP_COMPARE_DAYS = 10    # trading days back for the arrow and the earlier label

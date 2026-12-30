@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sector and Industry Breakdown</title>
+<title>Sectors &amp; Groups</title>
 <style>
 :root {
   color-scheme: light;
@@ -85,15 +85,37 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
 #tip .d { font-weight: 700; margin-bottom: 4px; }
 #tip .r { display: flex; justify-content: space-between; gap: 16px; color: var(--text-secondary); }
 #tip .r.on { color: var(--text-primary); font-weight: 700; }
+.gs .mk { font-size: 12.5px; color: var(--text-secondary); margin: 2px 0 10px; }
+.gs .mk b { color: var(--text-primary); }
+.gswrap { overflow-x: auto; }
+.gs table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gs th { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); text-align: right; padding: 4px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.gs th button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.gs td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.gs th:first-child, .gs td:first-child { text-align: left; padding-left: 2px; }
+.gs tr.g { cursor: pointer; } .gs tr.g:hover td { background: var(--bg); }
+.gs .nm { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.gs .nm small { font-weight: 400; color: var(--text-secondary); font-size: 11.5px; margin-left: 6px; }
+.gs .miss { color: var(--text-secondary); }
+.gs .lb { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.gs .lb i { width: 9px; height: 9px; border-radius: 50%; }
+.gs .sub td { white-space: normal; text-align: left; background: var(--bg); padding: 8px 10px; }
+.gs .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.gs .chips span { border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 1px 7px; font-size: 12px; }
+.gs .chips em { font-style: normal; color: var(--text-secondary); font-size: 12px; align-self: center; }
+.gs .more { font: inherit; font-size: 12.5px; margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-primary); padding: 4px 12px; cursor: pointer; }
+.gs .more[hidden] { display: none; }
+.gs .chips .off { opacity: .6; }
+@media (max-width: 640px) { .gs th, .gs td { padding: 6px 6px; } .gs table { font-size: 12px; } .gs .nm { white-space: normal; } .gs .nm small { display: block; margin: 0; } }
 .foot { color: var(--text-secondary); font-size: 11.5px; margin-top: 10px; }
 :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <nav class="pages"><a href="index.html">Market breadth</a><a href="sectors.html" aria-current="page">Sectors</a><a href="watchlist.html">Watchlist</a></nav>
+  <nav class="pages"><a href="index.html">Market Monitor</a><a href="sectors.html" aria-current="page">Sectors &amp; Groups</a><a href="watchlist.html">Watchlist</a></nav>
   <header class="top">
-    <h1 id="title">Sectors</h1>
+    <h1 id="title">Sectors &amp; Groups</h1>
     <div class="meta"><label class="daypick" id="daypick" hidden>Day <select id="day" aria-label="Watchlist day"></select></label><span id="criteria"></span>
       <button class="theme" id="themeBtn" type="button">Light / dark</button></div>
   </header>
@@ -106,6 +128,13 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
     <div id="totalchart"></div>
     <div class="keys" id="keys" role="group" aria-label="Show or hide sectors"></div>
     <div id="trendchart"></div>
+  </section>
+  <section class="card sectors gs" id="gs" hidden>
+    <h2>Group strength</h2>
+    <div class="mk" id="gsmk"></div>
+    <div class="gswrap"><table id="gstab"></table></div>
+    <button type="button" class="more" id="gsmore"></button>
+    <div class="foot" id="gsnote"></div>
   </section>
   <section class="card sectors">
     <h2>Sector and industry breakdown</h2>
@@ -250,11 +279,11 @@ addEventListener('resize', () => { if (innerWidth === rw) return; rw = innerWidt
 
 function show(rows, asof, past) {
   ROWS = rows;
-  document.getElementById('title').textContent = 'Sectors — ' + fmtDate(asof) + (past ? ' (history)' : '');
+  document.getElementById('title').textContent = 'Sectors & Groups — ' + fmtDate(asof) + (past ? ' (history)' : '');
   document.getElementById('criteria').textContent =
     `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}`;
   renderSectors();
-  ASOF = asof; renderTrend();
+  ASOF = asof; renderTrend(); renderGroups();
 }
 
 try { const t = localStorage.getItem('mbd-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -264,6 +293,45 @@ document.getElementById('themeBtn').addEventListener('click', () => {
   root.dataset.theme = dark ? 'light' : 'dark';
   try { localStorage.setItem('mbd-theme', root.dataset.theme); } catch (e) {}
 });
+
+// ── group strength (latest day only) ──────────────────────
+let GS = null, GB = null; const GOPEN = new Set(); let gsort = null;
+const TOPN = 10, MAXCHIPS = 40; let GALL = false; const LABEL = s => s === 4 ? ['Leading', '--s6'] : s >= 2 ? ['Mixed', '--s4'] : ['Lagging', '--s8'];
+const avg3 = v => (v[0] + v[1] + v[2]) / 3;
+const sgn1 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
+function renderGroups() {
+  const box = document.getElementById('gs');
+  box.hidden = !GS || ASOF !== GS.asof;
+  if (box.hidden) return;
+  const b = GB && GB.find(x => x.date === GS.asof), lead = GS.groups.filter(g => g.score === 4).length;
+  document.getElementById('gsmk').innerHTML = (b ? `Market: <b>${esc(b.regime)}</b> · breadth <b>${b.pct_ma50.toFixed(1)}%</b> · ` : '') + `<b>${lead} of ${GS.groups.length}</b> groups are leading`;
+  let rows = [...GS.groups];
+  if (gsort != null) rows.sort((x, y) => y.now[gsort] - x.now[gsort]);
+  if (!GALL) rows = rows.slice(0, TOPN);
+  const H = ['> EMA20', '> SMA50', 'RS line up', '1 month vs SPY'];
+  document.getElementById('gstab').innerHTML = `<thead><tr><th>Group</th><th style="text-align:left"><button type="button" data-s="">Label${gsort == null ? ' ▾' : ''}</button></th>${H.map((h, i) => `<th><button type="button" data-s="${i}">${h}${gsort === i ? ' ▾' : ''}</button></th>`).join('')}<th>${GS.back} days ago</th></tr></thead><tbody>` +
+    rows.map(g => {
+      const [l, c] = LABEL(g.score), d = avg3(g.now) - avg3(g.was), ar = d >= 10 ? '▲' : d <= -10 ? '▼' : '▬', open = GOPEN.has(g.name);
+      return `<tr class="g" data-g="${esc(g.name)}"><td><button type="button" class="nm" aria-expanded="${open}">${esc(g.name)}<small>${g.n} stocks</small></button></td>` +
+        `<td style="text-align:left"><span class="lb"><i style="background:var(${c})"></i>${l} <span title="${d >= 10 ? 'Stronger' : d <= -10 ? 'Weaker' : 'About the same as'} ${Math.abs(d) >= 10 ? 'than ' : ''}${GS.back} days ago">${ar}</span></span></td>` +
+        g.now.map((v, i) => `<td class="${(i < 3 ? v >= GS.pass : v > 0) ? '' : 'miss'}">${i < 3 ? v + '%' : sgn1(v)}</td>`).join('') + `<td class="miss">${LABEL(g.wasScore)[0]}</td></tr>` +
+        (open ? `<tr class="sub"><td colspan="7"><div class="chips">${g.stocks.slice(0, MAXCHIPS).map(([k, v, ok]) => `<span class="${ok ? '' : 'off'}"><b>${esc(k)}</b> ${sgn1(v)}</span>`).join('')}${g.stocks.length > MAXCHIPS ? `<em>and ${g.stocks.length - MAXCHIPS} weaker</em>` : ''}</div></td></tr>` : '');
+    }).join('') + '</tbody>';
+  const more = document.getElementById('gsmore');
+  more.hidden = GS.groups.length <= TOPN;
+  more.textContent = GALL ? `Show the top ${TOPN} only` : `Show all ${GS.groups.length} groups`;
+  document.getElementById('gsnote').textContent = `Every listed stock counts, not only the watchlist. Share of each group's stocks above their 20-day EMA, above their 50-day average, and with an RS line above its 21-day EMA; then the typical 1-month return minus SPY's, in points. Leading = at least ${GS.pass}% on all three and ahead of SPY; Mixed = 2 or 3 of the 4; Lagging = 0 or 1. ▲ ▼ = stronger or weaker than ${GS.back} trading days ago. Click a group for its stocks (return vs SPY; faded = fails a check).`;
+}
+document.getElementById('gstab').addEventListener('click', ev => {
+  const s = ev.target.closest('[data-s]'), g = ev.target.closest('tr.g');
+  if (s) gsort = s.dataset.s === '' ? null : +s.dataset.s;
+  else if (g) GOPEN.has(g.dataset.g) ? GOPEN.delete(g.dataset.g) : GOPEN.add(g.dataset.g);
+  else return;
+  renderGroups();
+});
+document.getElementById('gsmore').addEventListener('click', () => { GALL = !GALL; renderGroups(); });
+fetch('history/groups.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(j => { GS = j; renderGroups(); }).catch(() => {});
+fetch('data.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(j => { GB = j.breadth; renderGroups(); }).catch(() => {});
 
 // ── Day menu (same files as the watchlist page) ───────────
 const daySel = document.getElementById('day');

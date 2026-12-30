@@ -4,7 +4,7 @@ This runs every weekday after the US close on GitHub Actions (free). It does fiv
 
 1. **Download.** Gets daily bars from Yahoo for every listed ticker in `company_profile`. It downloads only the days after the last stored day (like the original Colab script); a ticker that failed or came back blank is caught up on the next run. After a missed night, each missing day is asked for separately, because Yahoo can leave the latest close blank in a multi-day request. The upload stops only if fewer than 97% of tickers have a good bar.
 2. **Upload.** Loads them into BigQuery: staging table, MERGE, `days_of_history`, RS and RS 3M.
-3. **Breadth.** Builds the Momentum Breadth Dashboard data (`docs/data.json`).
+3. **Breadth.** Builds the Market Monitor data (`docs/data.json`).
 4. **Watchlist.** Builds the watchlist and chart data (`docs/watchlist_data.js`).
 5. **Website.** Publishes `docs/` to GitHub Pages.
 
@@ -43,7 +43,7 @@ Possible splits are also appended to the BigQuery table `market_data.split_flags
 | `pipeline/history.py` | Historical watchlist: `watchlist_daily` table, 24-month rebuild, Day menu files |
 | `pipeline/market_cap.py` | Market cap and shares outstanding of every listed stock, saved each full run |
 | `pipeline/page_only.py` | Fast publish of page changes, reusing the data already on the website |
-| `docs/` | The website: `index.html` (breadth), `watchlist.html` and `sectors.html` (sector and industry breakdown) |
+| `docs/` | The website: `index.html` (Market Monitor: breadth and regime), `watchlist.html` and `sectors.html` (sector trend, group strength and industry breakdown) |
 | `.github/workflows/daily.yml` | The schedule |
 | `tests/test_offline.py` | Checks on made-up data; needs no BigQuery or Yahoo |
 
@@ -89,6 +89,14 @@ The website address is then `https://<your-user>.github.io/<repo>/`.
 After changing only the page files (`docs/*.html`), run the workflow with **page-only**. It copies the data
 already on the website, checks it is complete, and publishes it with the new pages. Nothing is recalculated.
 Use **site-only** when a change needs new numbers (anything in `pipeline/`).
+
+## Group strength (Sectors & Groups page)
+
+- Every run measures all listed stocks by `company_profile.specialty` (`pipeline/groups.py` → `docs/history/groups.json`):
+  share above EMA20, above SMA50, with the RS line above its 21-day EMA, and the median 1-month return vs SPY.
+- Leading = all four pass, Mixed = 2 or 3, Lagging = 0 or 1. Settings: `GROUP_*` in `pipeline/config.py`. The labels are a
+  guide to where to look; they have not been backtested.
+- If this step fails, the run carries on and the page hides the table. **group-strength** runs it read-only.
 
 ## Historical watchlist (Day menu)
 

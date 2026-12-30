@@ -19,7 +19,7 @@ import pandas as pd
 from google.cloud import bigquery
 
 from pipeline import config as C
-from pipeline import breadth, download, earnings_upcoming, history, market_cap, splits, upload, watchlist
+from pipeline import breadth, download, earnings_upcoming, groups, history, market_cap, splits, upload, watchlist
 from pipeline.report import Report
 
 
@@ -216,8 +216,14 @@ def main():
         n_days = len(json.loads(h_files["history/dates.json"])["dates"])
         rep.section("Watchlist history files", [f"{n_days} days, {n_charts} stock charts."])
 
+        # ── 4c. Group strength (a problem here never stops the run) ──────
+        g_files, lines, problem = groups.refresh(client, day)
+        rep.section("Group strength", lines)
+        if problem:
+            rep.warning(problem)
+
         # ── 5. Website files (all or nothing) ────────────────────────────
-        write_site({"data.json": b_json, "watchlist_data.js": w_js, **h_files})
+        write_site({"data.json": b_json, "watchlist_data.js": w_js, **h_files, **g_files})
         rep.section("Website", [f"Updated {C.SITE_DIR}/data.json, {C.SITE_DIR}/watchlist_data.js and "
                                 f"the watchlist history for {b_sum['date']}."])
         rep.write()
