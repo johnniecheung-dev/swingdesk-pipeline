@@ -2,12 +2,12 @@ name: Daily pipeline
 
 on:
   schedule:
-    # Always 9:30pm New York, Mon–Fri. GitHub schedules are UTC only, so there are two:
-    #   01:30 UTC = 9:30pm New York in summer (EDT)   02:30 UTC = 9:30pm New York in winter (EST)
+    # Always 7:15pm New York, Mon–Fri. GitHub schedules are UTC only, so there are two:
+    #   23:15 UTC = 7:15pm New York in summer (EDT)   00:15 UTC (next day) = 7:15pm New York in winter (EST)
     # The "gate" job lets only the one that matches New York's current clock go ahead.
-    # (Tue–Sat in UTC = Mon–Fri evening in New York.) GitHub can start runs 10–30 min late.
-    - cron: "30 1 * * 2-6"
-    - cron: "30 2 * * 2-6"
+    # (00:15 UTC Tue–Sat = Mon–Fri evening in New York.) GitHub often starts runs 40 min or more late.
+    - cron: "15 23 * * 1-5"
+    - cron: "15 0 * * 2-6"
   workflow_dispatch:
     inputs:
       mode:
@@ -55,8 +55,8 @@ jobs:
           go=true
           if [ "$EVENT" = "schedule" ]; then
             offset=$(TZ=America/New_York date +%z)   # -0400 in summer, -0500 in winter
-            if [ "$CRON" = "30 1 * * 2-6" ] && [ "$offset" != "-0400" ]; then go=false; fi
-            if [ "$CRON" = "30 2 * * 2-6" ] && [ "$offset" != "-0500" ]; then go=false; fi
+            if [ "$CRON" = "15 23 * * 1-5" ] && [ "$offset" != "-0400" ]; then go=false; fi
+            if [ "$CRON" = "15 0 * * 2-6" ] && [ "$offset" != "-0500" ]; then go=false; fi
           fi
           echo "New York offset $(TZ=America/New_York date +%z), trigger '${CRON:-manual}', go=$go"
           echo "go=$go" >> "$GITHUB_OUTPUT"
