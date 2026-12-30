@@ -61,6 +61,11 @@ def _measure(s):
     return v, sum(x >= C.GROUP_PASS_PCT for x in v[:3]) + int(v[3] > 0)      # rounded, so the score matches what is shown
 
 
+def _order(r):
+    """Default order of the table: score, then 1-month return vs SPY, then the three percentages added up."""
+    return -r["score"], -r["now"][3], -sum(r["now"][:3]), r["name"]
+
+
 def compute(df, day):
     """df: ticker, date, close, rs_rating, sector, specialty. Returns (json-ready dict, summary)."""
     day = pd.Timestamp(day)
@@ -99,7 +104,7 @@ def compute(df, day):
                                for k, r in zip(rows.index, rows.itertuples())]})
     if not out:
         raise RuntimeError("no group has enough stocks")
-    out.sort(key=lambda r: (-r["score"], -sum(r["now"][:3]), -r["now"][3], r["name"]))
+    out.sort(key=_order)
     return ({"asof": f"{day:%Y-%m-%d}", "pass": C.GROUP_PASS_PCT, "back": C.GROUP_COMPARE_DAYS, "groups": out},
             {"stocks measured": len(both), "stocks without a specialty": int(len(both) - len(group)),
              "groups shown": len(out), f"groups under {C.GROUP_MIN_STOCKS} stocks (left out)": small,
