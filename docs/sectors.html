@@ -85,7 +85,7 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
 #tip .r.on { color: var(--text-primary); font-weight: 700; }
 .gs .mk { font-size: 12.5px; color: var(--text-secondary); margin: 2px 0 10px; }
 .gs .mk b { color: var(--text-primary); }
-.gswrap { overflow-x: auto; }
+.gswrap { overflow-x: auto; container-type: inline-size; }
 .gs table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .gs th { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); text-align: right; padding: 4px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .gs th button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -98,12 +98,17 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
 .gs .lb { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .gs .lb i { width: 9px; height: 9px; border-radius: 50%; }
 .gs .sub td { white-space: normal; text-align: left; background: var(--bg); padding: 8px 10px; }
-.gs .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.gs .chips { display: flex; flex-wrap: wrap; gap: 5px; position: sticky; left: 10px; max-width: calc(100cqw - 20px); }   /* phone: fits the screen while the table scrolls sideways */
 .gs .chips span { border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 1px 7px; font-size: 12px; }
 .gs .chips em { font-style: normal; color: var(--text-secondary); font-size: 12px; align-self: center; }
 .gs .more { font: inherit; font-size: 12.5px; margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-primary); padding: 4px 12px; cursor: pointer; }
 .gs .more[hidden] { display: none; }
 .gs .chips .off { opacity: .6; }
+.gs .chips a.on { border: 1.5px solid var(--s1); border-radius: 6px; background: color-mix(in srgb, var(--s1) 12%, var(--surface)); color: var(--text-primary); padding: 1px 7px; font-size: 12px; text-decoration: none; }
+.gs .chips a.on:hover { background: color-mix(in srgb, var(--s1) 24%, var(--surface)); }
+.gs .chips a.on.off { opacity: 1; color: var(--text-secondary); }
+.gs .tick { color: var(--s1); font-style: normal; }
+.gs .nm small.wl { color: var(--text-primary); font-weight: 600; white-space: nowrap; }
 @media (max-width: 640px) { .gs th, .gs td { padding: 6px 6px; } .gs table { font-size: 12px; } .gs .nm { white-space: normal; } .gs .nm small { display: block; margin: 0; } }
 .foot { color: var(--text-secondary); font-size: 11.5px; margin-top: 10px; }
 :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
@@ -281,6 +286,14 @@ const TOPN = 10, MAXCHIPS = 40; let GALL = false; const LABEL = s => s === 4 ? [
 const gval = (g, i) => i < 4 ? g.now[i] : g.rs ?? -1;     // columns 0-3 = the checks, 4 = median RS rating
 const avg3 = v => (v[0] + v[1] + v[2]) / 3;
 const sgn1 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
+// watchlist stocks are ticked, always listed (also past the first MAXCHIPS) and open their chart
+const ONWL = new Set(WL.rows.map(x => x.Ticker));
+function chips(g) {
+  const show = g.stocks.filter(([k], i) => i < MAXCHIPS || ONWL.has(k)), left = g.stocks.length - show.length;
+  return show.map(([k, v, ok]) => ONWL.has(k)
+    ? `<a class="on${ok ? '' : ' off'}" href="watchlist.html#${encodeURIComponent(k)}" title="On today's watchlist: open its chart"><i class="tick">✓</i> <b>${esc(k)}</b> ${sgn1(v)}</a>`
+    : `<span class="${ok ? '' : 'off'}"><b>${esc(k)}</b> ${sgn1(v)}</span>`).join('') + (left ? `<em>and ${left} weaker</em>` : '');
+}
 function renderGroups() {
   const box = document.getElementById('gs');
   box.hidden = !GS || ASOF !== GS.asof;
@@ -293,16 +306,16 @@ function renderGroups() {
   const H = ['> EMA20', '> SMA50', 'RS line up', '1 month vs SPY', 'RS rating'];
   document.getElementById('gstab').innerHTML = `<thead><tr><th>Group</th><th style="text-align:left"><button type="button" data-s="">Label${gsort == null ? ' ▾' : ''}</button></th>${H.map((h, i) => `<th><button type="button" data-s="${i}">${h}${gsort === i ? ' ▾' : ''}</button></th>`).join('')}<th>${GS.back} days ago</th></tr></thead><tbody>` +
     rows.map(g => {
-      const [l, c] = LABEL(g.score), d = avg3(g.now) - avg3(g.was), ar = d >= 10 ? '▲' : d <= -10 ? '▼' : '▬', open = GOPEN.has(g.name);
-      return `<tr class="g" data-g="${esc(g.name)}"><td><button type="button" class="nm" aria-expanded="${open}">${esc(g.name)}<small>${g.n} stocks</small></button></td>` +
+      const [l, c] = LABEL(g.score), d = avg3(g.now) - avg3(g.was), ar = d >= 10 ? '▲' : d <= -10 ? '▼' : '▬', open = GOPEN.has(g.name), w = g.stocks.filter(([k]) => ONWL.has(k)).length;
+      return `<tr class="g" data-g="${esc(g.name)}"><td><button type="button" class="nm" aria-expanded="${open}">${esc(g.name)}<small>${g.n} stocks</small>${w ? `<small class="wl" title="${w} on today's watchlist">${w} on watchlist</small>` : ''}</button></td>` +
         `<td style="text-align:left"><span class="lb"><i style="background:var(${c})"></i>${l} <span title="${d >= 10 ? 'Stronger' : d <= -10 ? 'Weaker' : 'About the same as'} ${Math.abs(d) >= 10 ? 'than ' : ''}${GS.back} days ago">${ar}</span></span></td>` +
         g.now.map((v, i) => `<td class="${(i < 3 ? v >= GS.pass : v > 0) ? '' : 'miss'}">${i < 3 ? v + '%' : sgn1(v)}</td>`).join('') + `<td class="${g.rs >= 50 ? '' : 'miss'}">${g.rs ?? '—'}</td><td class="miss">${LABEL(g.wasScore)[0]}</td></tr>` +
-        (open ? `<tr class="sub"><td colspan="8"><div class="chips">${g.stocks.slice(0, MAXCHIPS).map(([k, v, ok]) => `<span class="${ok ? '' : 'off'}"><b>${esc(k)}</b> ${sgn1(v)}</span>`).join('')}${g.stocks.length > MAXCHIPS ? `<em>and ${g.stocks.length - MAXCHIPS} weaker</em>` : ''}</div></td></tr>` : '');
+        (open ? `<tr class="sub"><td colspan="8"><div class="chips">${chips(g)}</div></td></tr>` : '');
     }).join('') + '</tbody>';
   const more = document.getElementById('gsmore');
   more.hidden = GS.groups.length <= TOPN;
   more.textContent = GALL ? `Show the top ${TOPN} only` : `Show all ${GS.groups.length} groups`;
-  document.getElementById('gsnote').textContent = `Every listed stock counts, not only the watchlist. Share of each group's stocks above their 20-day EMA, above their 50-day average, and with an RS line above its 21-day EMA; then the typical 1-month return minus SPY's, in points. Leading = at least ${GS.pass}% on all three and ahead of SPY; Mixed = 2 or 3 of the 4; Lagging = 0 or 1. ▲ ▼ = stronger or weaker than ${GS.back} trading days ago. RS rating = the group's median (1–99, 50 = average stock); it looks back over many months and is not part of the label. Click a group for its stocks (return vs SPY; faded = fails a check).`;
+  document.getElementById('gsnote').textContent = `Every listed stock counts, not only the watchlist. Share of each group's stocks above their 20-day EMA, above their 50-day average, and with an RS line above its 21-day EMA; then the typical 1-month return minus SPY's, in points. Leading = at least ${GS.pass}% on all three and ahead of SPY; Mixed = 2 or 3 of the 4; Lagging = 0 or 1. ▲ ▼ = stronger or weaker than ${GS.back} trading days ago. RS rating = the group's median (1–99, 50 = average stock); it looks back over many months and is not part of the label. Click a group for its stocks (return vs SPY; faded = fails a check). ✓ = on today's watchlist; click one to open its chart.`;
 }
 document.getElementById('gstab').addEventListener('click', ev => {
   const s = ev.target.closest('[data-s]'), g = ev.target.closest('tr.g');
