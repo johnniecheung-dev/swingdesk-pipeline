@@ -66,6 +66,9 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
 .trend svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
 .trend text { font-size: 11px; fill: var(--text-secondary); }
 .trend text.end { font-weight: 600; fill: var(--text-primary); }
+.striphead { font-size: 12.5px; margin: 10px 0 2px; color: var(--text-secondary); }
+.striphead b { color: var(--text-primary); }
+#tip .r.tot { color: var(--text-primary); font-weight: 700; border-bottom: 1px solid var(--border); padding-bottom: 4px; margin-bottom: 4px; }
 .keys { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
 .keys button { font: inherit; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-primary); padding: 3px 10px; cursor: pointer; }
 .keys button[aria-pressed="false"] { color: var(--text-secondary); text-decoration: line-through; opacity: .6; }
@@ -99,6 +102,8 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
     <div class="trendhead"><h2>Sector trend</h2>
       <div class="range" id="range" role="group" aria-label="Chart period"><button type="button" data-r="6m" aria-pressed="true">6 months</button><button type="button" data-r="1y" aria-pressed="false">1 year</button><button type="button" data-r="2y" aria-pressed="false">2 years</button></div></div>
     <div class="muted" style="font-size:12.5px" id="trendnote"></div>
+    <div class="striphead" id="striphead"></div>
+    <div id="totalchart"></div>
     <div class="keys" id="keys" role="group" aria-label="Show or hide sectors"></div>
     <div id="trendchart"></div>
   </section>
@@ -166,6 +171,19 @@ function renderTrend() {
   const max = Math.max(4, ...secs.flatMap(o => o.v));
   const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find(x => x * 5 >= max) || 1000, top = Math.ceil(max / step) * step;
   const X = i => m.l + (n > 1 ? i / (n - 1) * iw : iw / 2), Y = v => m.t + (1 - v / top) * ih;
+  // strip: all qualified stocks (every sector, also the hidden ones)
+  const tot = days.map((_, i) => all.reduce((a, o) => a + o.v[i], 0)), TH = 104, tih = TH - 14;
+  const tst = [10, 20, 25, 50, 100, 200, 500].find(x => x * 3 >= Math.max(...tot)) || 1000, ttop = Math.ceil(Math.max(1, ...tot) / tst) * tst;
+  const TY = v => 8 + (1 - v / ttop) * tih, tp = tot.map((v, i) => `${X(i).toFixed(1)},${TY(v).toFixed(1)}`).join('L');
+  const hiN = Math.max(...tot), loN = Math.min(...tot);
+  document.getElementById('striphead').innerHTML = `<b>All qualified stocks ${tot[at]}</b> · high ${hiN} (${esc(fmtDate(days[tot.lastIndexOf(hiN)]))}) · low ${loN} (${esc(fmtDate(days[tot.lastIndexOf(loN)]))})`;
+  let tg = '';
+  for (let v = 0; v <= ttop; v += tst) tg += `<line x1="${m.l}" x2="${m.l + iw}" y1="${TY(v)}" y2="${TY(v)}" stroke="var(--grid)"/><text x="${m.l - 7}" y="${TY(v) + 4}" text-anchor="end">${v}</text>`;
+  tg += `<path d="M${X(0)},${TY(0)}L${tp}L${X(n - 1)},${TY(0)}Z" fill="var(--text-secondary)" fill-opacity=".12"/><path d="M${tp}" fill="none" stroke="var(--text-primary)" stroke-width="1.75" stroke-linejoin="round"/>`;
+  if (past) tg += `<line x1="${X(at)}" x2="${X(at)}" y1="8" y2="${8 + tih}" stroke="var(--text-primary)" stroke-dasharray="4 3" stroke-width="1.2"/>`;
+  if (wide) tg += `<text class="end" x="${m.l + iw + 31}" y="${TY(tot[n - 1]) + 4}">All stocks ${tot[n - 1]}</text>`;
+  const tel = document.getElementById('totalchart');
+  tel.innerHTML = `<svg viewBox="0 0 ${W} ${TH}" height="${TH}" role="img" aria-label="All qualified stocks per day">${tg}<g id="thv"></g><rect class="hit" x="${m.l}" y="0" width="${iw}" height="${TH}" fill="transparent"/></svg>`;
   let g = '';
   for (let v = 0; v <= top; v += step) g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 7}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
   // month labels: every 1, 2, 3 or 6 months, whichever fits, always counted from January
@@ -200,23 +218,25 @@ function renderTrend() {
     b.addEventListener('pointerenter', () => { if (!OFF.has(s)) focus(s); });
     b.addEventListener('pointerleave', () => focus(null));
   });
-  if (!secs.length) return;
   const hv = document.getElementById('hv'), hit = el.querySelector('.hit');
   const move = ev => {
     const r = el.getBoundingClientRect(), my = ev.clientY - r.top;
     const i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - r.left - m.l) / iw * (n - 1))));
-    const near = secs.reduce((a, b) => Math.abs(Y(b.v[i]) - my) < Math.abs(Y(a.v[i]) - my) ? b : a);
-    focus(near.s);
-    hv.innerHTML = `<line x1="${X(i)}" x2="${X(i)}" y1="${m.t}" y2="${m.t + ih}" stroke="var(--text-secondary)"/><circle cx="${X(i)}" cy="${Y(near.v[i])}" r="4.5" fill="var(${styleOf(near.s)[0]})" stroke="var(--surface)" stroke-width="2"/>`;
-    tip.innerHTML = `<div class="d">${esc(fmtDate(days[i]))}</div>` + [...secs].sort((a, b) => b.v[i] - a.v[i] || a.s.localeCompare(b.s))
+    const near = tel.contains(ev.target) || !secs.length ? null : secs.reduce((a, b) => Math.abs(Y(b.v[i]) - my) < Math.abs(Y(a.v[i]) - my) ? b : a);
+    focus(near && near.s);
+    document.getElementById('thv').innerHTML = `<line x1="${X(i)}" x2="${X(i)}" y1="8" y2="${8 + tih}" stroke="var(--text-secondary)"/><circle cx="${X(i)}" cy="${TY(tot[i])}" r="4" fill="var(--text-primary)" stroke="var(--surface)" stroke-width="2"/>`;
+    hv.innerHTML = `<line x1="${X(i)}" x2="${X(i)}" y1="${m.t}" y2="${m.t + ih}" stroke="var(--text-secondary)"/>` + (near ? `<circle cx="${X(i)}" cy="${Y(near.v[i])}" r="4.5" fill="var(${styleOf(near.s)[0]})" stroke="var(--surface)" stroke-width="2"/>` : '');
+    tip.innerHTML = `<div class="d">${esc(fmtDate(days[i]))}</div><div class="r tot"><span>All qualified stocks</span><span>${tot[i]}</span></div>` + [...secs].sort((a, b) => b.v[i] - a.v[i] || a.s.localeCompare(b.s))
       .map(o => `<div class="r${o === near ? ' on' : ''}"><span>${swatch(o.s)}${esc(o.s)}</span><span>${o.v[i]}</span></div>`).join('');
     tip.style.display = 'block';
     let x = ev.clientX + 16; if (x + tip.offsetWidth > innerWidth - 8) x = Math.max(8, ev.clientX - tip.offsetWidth - 16);
     tip.style.left = x + 'px';
     tip.style.top = Math.max(8, Math.min(innerHeight - tip.offsetHeight - 8, ev.clientY - tip.offsetHeight / 2)) + 'px';
   };
-  hit.addEventListener('pointermove', move); hit.addEventListener('pointerdown', move);
-  hit.addEventListener('pointerleave', () => { tip.style.display = 'none'; hv.innerHTML = ''; focus(null); });
+  for (const h of [hit, tel.querySelector('.hit')]) {
+    h.addEventListener('pointermove', move); h.addEventListener('pointerdown', move);
+    h.addEventListener('pointerleave', () => { tip.style.display = 'none'; hv.innerHTML = ''; document.getElementById('thv').innerHTML = ''; focus(null); });
+  }
 }
 fetch('history/sectors.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(T => { TREND = T; renderTrend(); }).catch(() => {});
 document.getElementById('range').addEventListener('click', ev => {
