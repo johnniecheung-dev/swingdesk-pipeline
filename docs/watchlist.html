@@ -61,7 +61,7 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
 .tile .val { font-size: 22px; font-weight: 700; }
 .tile .sub { color: var(--text-secondary); font-size: 11.5px; }
 
-.layout { display: grid; grid-template-columns: var(--listw, 440px) 12px minmax(0, 1fr); align-items: start; }
+.layout { display: grid; grid-template-columns: var(--listw, 510px) 12px minmax(0, 1fr); align-items: start; }
 .split { align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
 .split::after { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 2px; background: var(--border); }
 .split:hover::after, .split:focus-visible::after, .split.drag::after { background: var(--s1); }
@@ -89,6 +89,13 @@ tbody tr { cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--bo
 tbody tr:hover { background: color-mix(in srgb, var(--s1) 7%, transparent); }
 tbody tr[aria-selected="true"] { background: color-mix(in srgb, var(--s1) 15%, transparent); }
 td.tk { font-weight: 700; }
+/* the ticker stays in view when the list is scrolled sideways */
+#list th:first-child, #list td.tk { position: sticky; left: 0; background: var(--surface); }
+#list thead th { z-index: 2; }
+#list thead th:first-child { z-index: 3; }
+#list td.tk { z-index: 1; }
+#list tbody tr:hover td.tk { background: color-mix(in srgb, var(--s1) 7%, var(--surface)); }
+#list tbody tr[aria-selected="true"] td.tk { background: color-mix(in srgb, var(--s1) 15%, var(--surface)); }
 .star { font: inherit; font-size: 14px; line-height: 1; border: 0; background: none; padding: 2px 3px 2px 0; margin: -2px 0; color: var(--text-secondary); opacity: .55; cursor: pointer; }
 .star:hover { opacity: 1; }
 .star[aria-pressed="true"] { color: var(--warn); opacity: 1; }
@@ -110,6 +117,8 @@ td.muted, .muted { color: var(--text-secondary); }
 .pill i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .pill.faint { font-weight: 400; color: var(--text-secondary); }
 .soon { font-weight: 700; }
+.thin { font-weight: 700; padding: 1px 5px; margin-right: -5px; border-radius: 4px; background: color-mix(in srgb, var(--warn) 34%, transparent); }
+.grp i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 4px; vertical-align: 1px; }
 .soon::before { content: "⚑ "; color: var(--warn); }
 
 .chartcard { padding: 14px 16px 10px; }
@@ -259,7 +268,8 @@ function renderHead() {
   const asof = HIST ? HIST.asof : WL.asof;
   document.getElementById('title').textContent = 'Watchlist — ' + fmtDate(asof) + (HIST ? ' (history)' : '');
   document.getElementById('criteria').textContent =
-    `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}`;
+    `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}` +
+    (WL.criteria.dvol && !HIST ? ` · avg $ volume ≥$${WL.criteria.dvol / 1e6}M` : '');
   const note = document.getElementById('histnote');
   note.hidden = !HIST;
   note.textContent = HIST ? `Showing the list as it stood on ${fmtDate(asof)}. Charts show 6 months before (or 3M / 1Y) and up to 2 months after; the dashed line marks ${fmtDate(asof)}, so what happened next is to its right. Earnings = next date after that day.` : '';
@@ -319,6 +329,19 @@ function loadFresh() {
   }).catch(() => done(null));
 }
 
+// ── group strength: today's list only (history/groups.json holds the latest day) ──
+const GLABEL = s => s === 4 ? ['Leading', '--s6'] : s >= 2 ? ['Mixed', '--s4'] : ['Lagging', '--s8'];   // same as sectors.html
+let GROUPS = {};
+const groupOf = r => HIST ? null : GROUPS[(r.Specialty || '').trim()] || null;
+const groupCell = r => { const g = groupOf(r); if (!g) return '<span class="muted" title="No group, or fewer stocks in it than the Sectors & Groups table needs">—</span>';
+  const [l, c] = GLABEL(g.score); return `<span class="grp" title="${esc(g.name)}: passes ${g.score} of 4 group checks"><i style="background:var(${c})"></i>${l}</span>`; };
+fetch('history/groups.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(j => {
+  if (j.asof !== WL.asof) return;                      // from another day: leave the column out
+  GROUPS = Object.fromEntries(j.groups.map(g => [g.name, g]));
+  renderList(); if (SEL) renderStock();
+}).catch(() => {});
+const isThin = r => r.DollarVol < WL.criteria.dvolCaution;
+
 let filt = { sig: null, q: '', sector: '', star: false, hold: false };
 function renderTiles() {
   const today = ROWS.filter(r => r.today.length).length;
@@ -342,6 +365,8 @@ const COLS = [
   { k: '_today', l: 'Today', f: r => pills(r.today), c: 'l', sv: r => r.today.length * 10 + r.recent.length },
   { k: '_recent', l: 'Last 5d', f: r => pills(r.recent.filter(x => !r.today.includes(x)), true), c: 'l c-recent', sv: r => r.recent.length },
   { k: 'RS', l: 'RS', f: r => f1(r.RS).replace('.0', '') },
+  { k: '_group', l: 'Group', f: groupCell, c: 'l', sv: r => groupOf(r)?.score ?? -1, t: 'Strength of the stock\'s group, from the Sectors & Groups page', show: () => ROWS.some(groupOf) },
+  { k: 'DollarVol', l: 'Avg $ vol', f: r => r.DollarVol == null ? '<span class="muted">—</span>' : isThin(r) ? `<span class="thin" title="Under ${money(WL.criteria.dvolCaution)} a day: check the spread and size carefully">${money(r.DollarVol)}</span>` : money(r.DollarVol), t: `Average dollar volume a day, last ${WL.criteria.dvolDays} trading days`, show: () => ROWS.some(r => r.DollarVol != null) },
   { k: 'eDays', l: 'Earn.', f: r => r.Earnings ? `<span class="${r.eDays != null && r.eDays <= 7 ? 'soon' : ''}">${new Date(r.Earnings + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>` : '<span class="muted">—</span>', sv: r => r.eDays ?? 9999, t: 'Next earnings date' },
   { k: 'MarketCap', l: 'Mkt cap', f: r => !r.MarketCap ? '<span class="muted">—</span>' : r.MarketCapDate && r.MarketCapDate !== r.Date ? `<span class="muted" title="Last known, from ${esc(fmtDate(r.MarketCapDate))}">${money(r.MarketCap)}*</span>` : money(r.MarketCap), c: 'c-cap', t: 'Market cap on that day (* = last known)', show: () => ROWS.some(r => r.MarketCap) },
   { k: 'Industry', l: 'Industry', f: r => esc(r.Industry), c: 'l muted c-ind' },
@@ -362,13 +387,16 @@ fillSectors();
 // (same rules as pipeline/watchlist.py). Loaded once per stock; the row is filled in when it arrives.
 const WHY = {};
 function whyOff(c) {
-  const i = c.d.length - 1, { rs, atr } = WL.criteria, out = [], f = v => v.toFixed(2);
+  const i = c.d.length - 1, { rs, atr, dvol, dvolDays } = WL.criteria, out = [], f = v => v.toFixed(2);
   if (c.d[i] < WL.asof) return `No price for ${fmtDate(WL.asof)}`;
   const px = c.c[i], s50 = c.s50[i], s200 = c.s200[i], r = c.rsr[i], a = c.atrp[i];
   if (r != null && r < rs) out.push(`RS ${r}, minimum is ${rs}`);
   if (a != null && a < atr) out.push(`ATR% ${f(a)}, minimum is ${f(atr)}`);
   if (s50 != null && px < s50 * 1.0001) out.push(`Closed below SMA50 (${f(px)} vs ${f(s50)})`);
   if (s200 != null && px < s200) out.push(`Closed below SMA200 (${f(px)} vs ${f(s200)})`);
+  const dv = c.c.map((p, j) => p == null || c.v[j] == null ? null : p * c.v[j]).slice(-dvolDays).filter(v => v != null);
+  const avg = dv.reduce((a, b) => a + b, 0) / dv.length;
+  if (dvol && avg < dvol) out.push(`Average $ volume ${money(avg)}, minimum is ${money(dvol)}`);
   return out.join(' · ') || 'Reason not available';
 }
 function loadWhy(t) {
@@ -531,7 +559,7 @@ function renderStock() {
     `${markBtns(SEL)}${esc(SEL)} <span class="px">${px(C.c[L])}</span><span class="chg" style="color:${chg >= 0 ? 'var(--text-primary)' : 'var(--text-secondary)'}">${chg >= 0 ? '▲' : '▼'} ${sgn(chg, 2)}</span> ${pills(r.today)}${pills(r.recent.filter(x => !r.today.includes(x)), true)}`;
   document.getElementById('sco').textContent = r.Company || '';
   document.getElementById('sdesc').textContent =
-    [r.Sector, r.Industry, r.Specialty].filter(Boolean).join(' · ') + (r.MarketCap ? ` · Market cap ${money(r.MarketCap)}` : '') + (r.Earnings ? ` · Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}` : '');
+    [r.Sector, r.Industry, r.Specialty].filter(Boolean).join(' · ') + (r.MarketCap ? ` · Market cap ${money(r.MarketCap)}` : '') + (r.DollarVol ? ` · Avg $ volume ${money(r.DollarVol)}${isThin(r) ? ' (thin)' : ''}` : '') + (groupOf(r) ? ` · Group ${GLABEL(groupOf(r).score)[0]} (${groupOf(r).score} of 4)` : '') + (r.Earnings ? ` · Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}` : '');
 
   C.a20 ??= C.c.map((c, i) => c == null || C.e20[i] == null || !C.atrp[i] ? null : (c - C.e20[i]) / (C.atrp[i] * c / 100));
   const a20L = C.a20[L];
@@ -782,7 +810,7 @@ function renderStock() {
 }
 
 document.getElementById('foot').textContent =
-  'Updated automatically after each US trading day. Use the Day menu to see the list on any of the last 24 months. "Last 5d" shows signals from the previous 4 sessions. ⚑ = earnings within 7 days. ★ = your picks, ◆ = stocks you hold; both are saved in this browser only. Keys: ↑/↓ or j/k to step through stocks. Drag the divider between the list and the chart to resize; double-click it to switch between narrow and normal.' +
+  'Updated automatically after each US trading day. Use the Day menu to see the list on any of the last 24 months. "Last 5d" shows signals from the previous 4 sessions. ⚑ = earnings within 7 days. Group = strength of the stock\'s group today (Sectors & Groups page). Avg $ vol is a 20-day average; amber = thinly traded, check the spread. ★ = your picks, ◆ = stocks you hold; both are saved in this browser only. Keys: ↑/↓ or j/k to step through stocks. Drag the divider between the list and the chart to resize; double-click it to switch between narrow and normal.' +
   (WL.dup.length ? ` Data note: ${WL.dup.join(', ')} had every day duplicated in the source data; duplicates were removed here, but its indicators were calculated on the duplicated rows and may be off.` : '');
 
 try { const t = localStorage.getItem('mbd-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -802,7 +830,7 @@ chartRO.observe(document.getElementById('panels'));
 
 // ── list / chart splitter ─────────────────────────────────
 const layout = document.getElementById('layout'), split = document.getElementById('split');
-const LW = { min: 260, max: 640, def: 420, narrow: 290 };
+const LW = { min: 260, max: 640, def: 510, narrow: 290 };
 const setW = (w, save) => {
   w = Math.round(Math.max(LW.min, Math.min(LW.max, w)));
   layout.style.setProperty('--listw', w + 'px');

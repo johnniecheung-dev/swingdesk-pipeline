@@ -12,6 +12,7 @@ Combined Watchlist script (vectorised paths). Changes:
     a failed lookup also shows blank and never stops the run
   - index tickers (sector 'Index': SPY, QQQ, ^VIX) are never candidates; SPY is still
     the RS-line benchmark
+  - average dollar volume must be at least DOLLAR_VOL_MIN
   - no PDF, no basket mode, no debug printouts
 """
 import json
@@ -60,6 +61,12 @@ def calc_RSI(series, period=14):
     avg_gain = gain.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     return 100 - (100 / (1 + avg_gain / avg_loss))
+
+
+def dollar_volume(close, volume):
+    """Average close x volume over DOLLAR_VOL_DAYS. Up to a quarter of the days may be missing."""
+    n = C.DOLLAR_VOL_DAYS
+    return (close * volume).rolling(n, min_periods=n - n // 4).mean()
 
 
 def _apply_cooldown(raw, cooldown):
@@ -197,6 +204,10 @@ def compute(df):
                 and pd.notna(r["SMA50"]) and r["close"] >= r["SMA50"] * 1.0001):
             continue
 
+        dollar_vol = dollar_volume(data["close"], data["volume"]).iloc[-1]
+        if not dollar_vol >= C.DOLLAR_VOL_MIN:         # also when volume is missing
+            continue
+
         cd = data[(data["date"] >= compute_start) & (data["date"] <= check_date)].copy()
         if len(cd) < 30:
             continue
@@ -261,7 +272,7 @@ def compute(df):
             "Sector": _last_notnull(data["sector"]) or None,
             "Industry": _last_notnull(data["industry"]) or None,
             "Specialty": _last_notnull(data["specialty"]) or None,
-            "Earnings": None,
+            "Earnings": None, "DollarVol": int(round(dollar_vol)),
         })
         charts[ticker] = _chart(pdf)
 
@@ -357,7 +368,8 @@ def fetch_earnings(tickers, today):
 
 def to_js(check_date, rows, charts, dup_tickers):
     data = {"asof": check_date.strftime("%Y-%m-%d"),
-            "criteria": {"rs": C.RS_THRESHOLD, "atr": C.ATR_PCT_MIN},
+            "criteria": {"rs": C.RS_THRESHOLD, "atr": C.ATR_PCT_MIN, "dvol": C.DOLLAR_VOL_MIN,
+                         "dvolCaution": C.DOLLAR_VOL_CAUTION, "dvolDays": C.DOLLAR_VOL_DAYS},
             "rows": rows, "charts": charts,
             "dup": sorted(t for t in dup_tickers if t in charts)}
     return "window.WL=" + json.dumps(data, separators=(",", ":"), allow_nan=False) + ";\n"

@@ -16,6 +16,8 @@ Indicators and signals use the same rules as watchlist.py, calculated over each 
 whole history in one pass. Because EMAs and signal cool-downs depend on where the
 calculation starts, a rebuilt day can differ slightly from what the live page showed.
 Past earnings dates come from `historical_earnings` (next earnings on or after the day).
+A backfill applies today's dollar-volume minimum; days already stored keep
+their stocks. `qualified` in series() leaves it out, so the study modes are unchanged.
 """
 import json
 
@@ -131,7 +133,8 @@ def compute_all(df, first_day, only=None):
             continue
         cd = series(data.sort_values("date"), bench)
         all_series[ticker] = cd
-        q = cd["qualified"] & (cd["date"] >= first_day)
+        q = (cd["qualified"] & (cd["date"] >= first_day)
+             & (W.dollar_volume(cd["close"], cd["volume"]) >= C.DOLLAR_VOL_MIN))
         if not q.any():
             continue
         sig, sig_today = _sig_strings(cd)
@@ -310,11 +313,19 @@ def site_files(table_rows, live_rows, live_day, all_series, caps=None, names=Non
         return files, 0
     t["date"] = t["date"].astype(str)
     dates = sorted(t["date"].unique(), reverse=True)
+    dvol = {}                                   # (day, ticker) -> average dollar volume, from the stored prices
+    for tk in t["ticker"].unique():
+        cd = all_series.get(tk)
+        if cd is not None and not cd.empty:
+            v = W.dollar_volume(cd["close"], cd["volume"])
+            dvol.update({(d, tk): int(round(x)) for d, x in zip(cd["date"].dt.strftime("%Y-%m-%d"), v) if pd.notna(x)})
     for day, g in t.groupby("date"):
         rows = [{key: _clean(r[col]) for key, col in KEYS} for _, r in g.sort_values("ticker").iterrows()]
         for r in rows:
             if (day, r["Ticker"]) in caps:
                 r["MarketCap"] = caps[day, r["Ticker"]]
+            if (day, r["Ticker"]) in dvol:
+                r["DollarVol"] = dvol[day, r["Ticker"]]
             if (names or {}).get(r["Ticker"]):
                 r["Company"] = names[r["Ticker"]]
         files[f"history/{day}.json"] = json.dumps({"asof": day, "rows": rows}, separators=(",", ":"))

@@ -100,6 +100,15 @@ Use **site-only** when a change needs new numbers (anything in `pipeline/`).
 - Default order: number of checks passed, then 1-month return vs SPY.
 - If this step fails, the run carries on and the page hides the table. **group-strength** runs it read-only.
 
+## Watchlist: liquidity
+
+- A stock needs a 20-day average dollar volume (close × volume) of at least `DOLLAR_VOL_MIN` ($8M).
+  Under `DOLLAR_VOL_CAUTION` ($20M) the page shows it in amber. These levels are judgement, not backtested.
+- Both settings are in `pipeline/config.py`.
+- The Group column shows the group's Leading / Mixed / Lagging label, on today's list only.
+- Days already saved keep their stocks; **watchlist-backfill** rebuilds the backfilled ones with these rules.
+  The study modes (`lp-study`, `portfolio-test`, …) do not use them.
+
 ## Historical watchlist (Day menu)
 
 - Every run saves that day's watchlist to the BigQuery table `market_data.watchlist_daily` (source = `live`).

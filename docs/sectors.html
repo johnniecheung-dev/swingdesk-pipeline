@@ -267,7 +267,8 @@ function show(rows, asof, past) {
   ROWS = rows;
   document.getElementById('title').textContent = 'Sectors & Groups — ' + fmtDate(asof) + (past ? ' (history)' : '');
   document.getElementById('criteria').textContent =
-    `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}`;
+    `${ROWS.length} stocks · RS ≥${WL.criteria.rs} · above SMA50 and SMA200 · ATR% ≥${WL.criteria.atr}` +
+    (WL.criteria.dvol && !past ? ` · avg $ volume ≥$${WL.criteria.dvol / 1e6}M` : '');
   renderSectors();
   ASOF = asof; renderTrend(); renderGroups();
 }
