@@ -157,6 +157,7 @@ td.muted, .muted { color: var(--text-secondary); }
 .read span { white-space: nowrap; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
 .read b { color: var(--text-primary); font-weight: 600; }
 .read .ln { width: 12px; border-top: 2px solid; } .read .ln.dash { border-top-style: dashed; }
+.read .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .read .pill { margin: 0; color: var(--text-primary); } .read .pill i { flex: none; }
 .pv { font-weight: 400; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .pv b { color: var(--text-primary); }
@@ -734,11 +735,12 @@ function renderStock() {
     const pc = i > 0 ? (C.c[i] / C.c[i - 1] - 1) * 100 : null;
     const day = Object.entries(SIG).filter(([, s]) => SETS[s.key].has(i)).map(([k]) => k);
     const v = (k, x) => `<span>${k} <b>${x}</b></span>`, ln = (c, k, x, d) => `<span><i class="ln${d ? ' dash' : ''}" style="border-color:var(${c})"></i>${k} <b>${x}</b></span>`;
+    const dv = (c, k, x) => `<span><i class="dot" style="background:var(${c})"></i>${k} <b>${x}</b></span>`;   // dot = that day's colour on its own chart
     document.getElementById('read').innerHTML =
       `<div class="top"><b>${fmtDate(C.d[i])}</b><span class="ohlc">${v('O', px(C.o[i]))}${v('H', px(C.h[i]))}${v('L', px(C.l[i]))}${v('C', px(C.c[i]))}</span><b style="color:var(${pc >= 0 ? '--up' : '--down'})">${sgn(pc, 2)}</b>${v('Vol', vol(C.v[i]))}${pills(day)}</div>` +
       `<div class="ma">${ln('--s2', 'EMA10', px(C.e10[i]))}${ln('--s7', 'EMA20', px(C.e20[i]))}${ln('--s3', 'SMA50', px(C.s50[i]))}${ln('--text-primary', 'SMA200', px(C.s200[i]))}${ln('--text-secondary', 'Stop', C.tstop?.[i] != null ? px(C.tstop[i]) + (C.tx.includes(i) ? ' ✕' : '') : '—', 1)}</div>` +
-      `<div class="ind">${v('ATR % (5d)', `${f2(C.atrp[i])}% (${f2(C.atrp5[i])}%)`)}` +
-      `${v('ATR × EMA20 (5d)', `${sgn(C.a20[i], 2, '×')} (${sgn(C.a205[i], 2, '×')})`)}${v('ATR × SMA50 (5d)', `${sgn(C.atrx[i], 2, '×')} (${sgn(C.atrx5[i], 2, '×')})`)}${v('RS rating', C.rsr[i] ?? '—')}${v('RS line vs EMA21', C.rsl[i] != null && C.rse[i] != null ? (C.rsl[i] >= C.rse[i] ? 'above' : 'below') : '—')}${v('RSI', f1(C.rsi[i]))}</div>`;
+      `<div class="ind">${dv('--s2', 'ATR % (5d)', `${f2(C.atrp[i])}% (${f2(C.atrp5[i])}%)`)}` +
+      `${dv(a20c(C.a20[i]), 'ATR × EMA20 (5d)', `${sgn(C.a20[i], 2, '×')} (${sgn(C.a205[i], 2, '×')})`)}${dv(C.atrx[i] == null ? '--text-secondary' : C.atrx[i] >= 0 ? '--s1' : '--s8', 'ATR × SMA50 (5d)', `${sgn(C.atrx[i], 2, '×')} (${sgn(C.atrx5[i], 2, '×')})`)}${v('RS rating', C.rsr[i] ?? '—')}${v('RS line vs EMA21', C.rsl[i] != null && C.rse[i] != null ? (C.rsl[i] >= C.rse[i] ? 'above' : 'below') : '—')}${v('RSI', f1(C.rsi[i]))}</div>`;
     const avg = (a, b) => `<b>${a}</b> (5d avg ${b})`;
     const T = {
       atrp: avg(f2(C.atrp[i]) + '%', f2(C.atrp5[i]) + '%'), atrx: avg(sgn(C.atrx[i], 2, '×'), sgn(C.atrx5[i], 2, '×')), atr20: avg(sgn(C.a20[i], 2, '×'), sgn(C.a205[i], 2, '×')),
