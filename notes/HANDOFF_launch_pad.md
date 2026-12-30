@@ -17,7 +17,7 @@ market filters" at the end; it replaces the older numbers.
 
 ## The project in one paragraph
 
-A nightly GitHub Actions run (`.github/workflows/daily.yml`, 9:30pm New York) downloads
+A nightly GitHub Actions run (`.github/workflows/daily.yml`, 9:15pm New York) downloads
 daily prices from Yahoo, merges them into BigQuery (`market_data.stock_daily_metrics`),
 computes RS, builds a market-breadth dashboard and a momentum watchlist, and publishes
 both to GitHub Pages (`docs/index.html`, `docs/watchlist.html`). The watchlist marks four
