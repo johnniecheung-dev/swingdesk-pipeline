@@ -616,6 +616,25 @@ close.
 - Its worst 25 trades of the 2026 drawdown looked the same on the signal day as its big winners, so there is no
   filter to add. Position size is the lever.
 
+### Tighter limit on ×ATR from EMA20: worse, 1.9 stays
+
+Estimate from the hill `EMA_PCT` trade log in the same simulation, not a new Colab run. Its yearly return is close to
+Script 3, but its drawdowns are smaller (−18% against Script 3's −28.6% for 1.9), so compare the rows only with each
+other.
+
+| Limit | CAGR | Same-day order shuffled (median of 400) | Max DD | Per trade | Trades in log |
+|---|---|---|---|---|---|
+| **1.9 (kept)** | **14.7%** | **11.7%** | −18% | +2.0% | 2,240 |
+| 1.7 | 12.2% | 9.8% | −23% | +1.8% | 1,933 |
+| 1.5 | 12.5% | 9.5% | −25% | +1.4% | 1,603 |
+| 1.3 | 9.2% | 7.9% | −26% | +1.4% | 1,284 |
+
+- The 637 trades between 1.5 and 1.9 averaged +3.4%, better than the ones a 1.5 limit keeps.
+- Trades were only removed from the log. With the real 1.5 rule some stocks would signal a few days later; those
+  trades are missing. A replay of about 2½ years with the exact rule was also lower: +3.3% a trade against +4.0%.
+- Part of the gap may be luck: removing the same number of trades at random gave 7% to 15% a year (5–95% range).
+- No Colab run needed.
+
 ### Also looked at: RS line cross
 
 RS line crossing its 21-day EMA near EMA20: a replay of about 2½ years gave +4.7% a trade with `EMA_PCT`, the same
