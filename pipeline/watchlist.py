@@ -244,7 +244,6 @@ def compute(df):
         cd["ATR"] = cd["TR"].rolling(window=C.ATR_PERIOD).mean()
         cd["ATR_PCT"] = cd["ATR"] / cd["close"] * 100
         cd["StopLoss"] = cd["high"].rolling(window=C.CHANDELIER_LOOKBACK).max() - C.ATR_MULTIPLIER * cd["ATR"]
-        cd["TrailStop"], cd["trail_exit"] = trail_stop(cd["close"], cd["StopLoss"], cd["EMA20"])
         if not (cd["ATR_PCT"].iloc[-1] >= C.ATR_PCT_MIN):
             continue
         cd["RSI"] = calc_RSI(cd["close"], 14)
@@ -262,6 +261,7 @@ def compute(df):
         cd["bull_flag"] = _bf(cd)
         cd["pocket_pivot"] = _pp(cd)
         cd["new_reload"] = _reload(cd)
+        cd["TrailStop"], cd["trail_exit"], cd["trail_new"] = ema10_stop(cd)
         p25m = cd["SMA50_ATR_Multiple"].rolling(C.SWEETSPOT_LOOKBACK, min_periods=20).quantile(0.25)
         p25a = cd["ATR_PCT"].rolling(C.SWEETSPOT_LOOKBACK, min_periods=20).quantile(0.25)
         cd["sweet_spot"] = (cd["SMA50_ATR_Multiple"] <= p25m) & (cd["ATR_PCT"] <= p25a)
@@ -317,24 +317,43 @@ def _idx(s):
     return [int(i) for i in np.flatnonzero(s.fillna(False).astype(bool).values)]
 
 
-def trail_stop(close, raw, ema20):
-    """Trailing stop that only moves up. raw = 22-day high - 3 x ATR (StopLoss).
-    Starts when the close is above both raw and EMA20, then keeps the highest raw so far. A close below it is an
-    exit: the stop is still given for that day, then stays empty until the start conditions are met again.
-    Returns (stop, exit) as arrays."""
-    close, raw, ema20 = (np.asarray(x, dtype=float) for x in (close, raw, ema20))
-    stop, out, cur = np.full(len(close), np.nan), np.zeros(len(close), dtype=bool), None
-    for i, (c, r, e) in enumerate(zip(close, raw, ema20)):
-        if cur is None:
-            if c > r and c > e:          # False while raw is still NaN
-                cur = stop[i] = r
+def ema10_stop(df):
+    """EMA_PCT exit for LP and RLD trades, one trade at a time. Buy at the open after the signal; from the next day on,
+    2 closes in a row below the line (or one crash through it after a big gain) mean sell at the next open.
+    Signals only count on days the stock passes the RS and trend rules. Breadth and earnings are not checked.
+    Returns (line, exit, new): new = the last day has a signal that would start a trade at the next open."""
+    o, c, e10 = (df[k].to_numpy(dtype=float) for k in ("open", "close", "EMA10"))
+    sig = ((_lp_new(df) | df["new_reload"]) & (df[RS_COL] >= C.RS_THRESHOLD)
+           & (df["close"] > df["SMA50"]) & (df["close"] >= df["SMA200"])).to_numpy(dtype=bool)
+    n = len(c)
+    line, out, new, i = np.full(n, np.nan), np.zeros(n, dtype=bool), False, 0
+    normal, big = 1 - C.STOP_EMA10_PCT / 100, 1 - C.STOP_EMA10_BIG_PCT / 100
+    while i < n:
+        if not sig[i]:
+            i += 1
             continue
-        if r > cur:
-            cur = r
-        stop[i] = cur
-        if c < cur:
-            out[i], cur = True, None
-    return stop, out
+        if i == n - 1:
+            new = True
+            break
+        b = i + 1
+        buy = o[b]
+        if not buy >= o[i] * (1 - C.STOP_GAP_SKIP_PCT / 100):     # also when an open is missing
+            i += 1
+            continue
+        top, was_big, below = e10[b], False, 0
+        line[b] = top * normal
+        i = n
+        for j in range(b + 1, n):
+            top = max(top, e10[j])
+            is_big = c[j] >= buy * (1 + C.STOP_BIG_GAIN_PCT / 100)
+            was_big |= is_big
+            line[j] = top * (big if is_big else normal)
+            below = below + 1 if c[j] < line[j] else 0
+            if below >= C.STOP_CONFIRM_DAYS or (was_big and c[j] < line[j] * (1 - C.STOP_CRASH_PCT / 100)):
+                out[j] = True
+                i = j                         # a new signal on the sell day can start the next trade
+                break
+    return line, out, new
 
 
 def _chart(p):
@@ -351,7 +370,7 @@ def _chart(p):
         "pp": _idx(p["new_pocket_pivot"]), "rnh": _idx(p["RS_Line_new_high"]),
         "rld": _idx(p["RS_Line_leads_price"]), "rcx": _idx(p["RS_Line_cross_above"]),
         "reload": _idx(p["new_reload"]),      # the RLD signal ("rld" above is the RS line dot)
-        "ss": _idx(p["sweet_spot"]), "tx": _idx(p["trail_exit"]),
+        "ss": _idx(p["sweet_spot"]), "tx": _idx(p["trail_exit"]), "tn": int(p["trail_new"].iloc[-1]),
     }
 
 

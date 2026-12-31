@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Momentum Watchlist</title>
-<meta name="claude:search" content="A momentum stock watchlist for swing traders. A sortable, filterable list of high-RS stocks with today's setup signals (Launch Pad, EMA Pullback Rebound, Bull Flag, Pocket Pivot) sits beside an interactive stock chart with candles, EMAs, a trailing stop, RS line, ATR extension, RSI and distance from moving averages. Similar to a stock screener with a chart viewer.">
+<meta name="claude:search" content="A momentum stock watchlist for swing traders. A sortable, filterable list of high-RS stocks with today's setup signals (Launch Pad, EMA Pullback Rebound, Bull Flag, Pocket Pivot) sits beside an interactive stock chart with candles, EMAs, an EMA10 stop line, RS line, ATR extension, RSI and distance from moving averages. Similar to a stock screener with a chart viewer.">
 <style>
 :root {
   color-scheme: light;
@@ -53,13 +53,13 @@ header.top .meta { color: var(--text-secondary); font-size: 13px; }
 .histnote[hidden] { display: none; }
 button.theme { background: none; border: 1px solid var(--border); color: var(--text-secondary); border-radius: 6px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12px; margin-left: 10px; }
 
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
-.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.tiles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.tiles .tl { color: var(--text-secondary); font-size: 12px; margin-right: 2px; }
+.tile { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
 .tile:hover { border-color: var(--axis); }
 .tile[aria-pressed="true"] { border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--text-primary); }
-.tile .lbl { color: var(--text-secondary); font-size: 12px; display: flex; align-items: center; gap: 6px; }
-.tile .val { font-size: 22px; font-weight: 700; }
-.tile .sub { color: var(--text-secondary); font-size: 11.5px; }
+.tile .lbl { display: inline-flex; align-items: center; gap: 5px; } .tile .lbl i { width: 8px; height: 8px; border-radius: 50%; }
+.tile b { font-size: 15px; } .tile .sub { color: var(--text-secondary); font-size: 11.5px; }
 
 .layout { display: grid; grid-template-columns: var(--listw, 510px) 12px minmax(0, 1fr); align-items: start; }
 .split { align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
@@ -150,7 +150,7 @@ td.muted, .muted { color: var(--text-secondary); }
 .sigbtn { display: inline-flex; align-items: center; gap: 5px; font: inherit; color: inherit; background: none; border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; cursor: pointer; }
 .sigbtn:hover { background: color-mix(in srgb, var(--s1) 8%, transparent); }
 .sigbtn[aria-pressed="false"] { opacity: .5; } .sigbtn[aria-pressed="false"] span { text-decoration: line-through; } .sigbtn[aria-pressed="false"] .bx { filter: grayscale(1); }
-@media (max-width: 640px) { .sigbtn { padding: 5px 10px; } }
+@media (max-width: 640px) { .sigbtn { padding: 5px 8px; } #panels > .legend { gap: 6px; } #panels > .legend > span { flex-basis: 100%; } }
 .legend .bx { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .tv { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-top: 6px; }
 .pane { position: relative; padding: 0 8px; }
@@ -159,7 +159,11 @@ td.muted, .muted { color: var(--text-secondary); }
 .ptitle { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); margin: 0; display: flex; justify-content: space-between; gap: 8px; }
 .ptitle b { color: var(--text-primary); }
 @media (max-width: 640px) { .pane .ptitle { position: static; flex-wrap: wrap; gap: 2px 10px; padding: 5px 2px 0; } .pane .ptitle .legend { gap: 2px 10px; } }
+.fold { pointer-events: auto; display: inline-flex; align-items: center; gap: 5px; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.fold:hover { color: var(--text-primary); } .fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.pane.folded .ptitle { position: static; padding: 6px 2px; } .pane.folded .chart { display: none; }
 .chart svg { display: block; width: 100%; overflow: visible; }
+@container (max-width: 480px) { .read .ma span:last-child { grid-column: 2 / -1; } }
 .chart text { font-size: 10.5px; fill: var(--text-secondary); }
 .chart text.end { font-weight: 600; fill: var(--text-primary); }
 .chart text.sig { font-size: 10px; font-weight: 800; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
@@ -224,7 +228,6 @@ td.muted, .muted { color: var(--text-secondary); }
           <button type="button" id="next" title="Next (↓ or j)">Next ↓</button>
         </div>
       </div>
-      <div class="stats" id="stats"></div>
       <div class="legend" id="legend"></div>
       <div id="panels"></div>
     </section>
@@ -244,9 +247,12 @@ const SIG = {
   PP:  { name: 'Pocket Pivot',        v: '--s3', key: 'pp'  },
   RLD: { name: 'Reload',              v: '--s7', key: 'reload' },
 };
+const ORDER = ['LP', 'RLD', 'EPR', 'BF', 'PP'], MAIN = new Set(['LP', 'RLD']);   // MAIN = named on the chart
 // signals hidden on the chart, remembered in this browser
 let HIDE = new Set();
 try { HIDE = new Set(JSON.parse(localStorage.getItem('mbd-sig-hidden')) || []); } catch (e) {}
+let FOLD = new Set(['rsi', 'dist', 'rs']);
+try { const f = JSON.parse(localStorage.getItem('mbd-fold')); if (Array.isArray(f)) FOLD = new Set(f); } catch (e) {}
 let ASOF = new Date(WL.asof + 'T00:00:00');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const f1 = v => v == null ? '—' : v.toFixed(1);
@@ -353,15 +359,12 @@ const isThin = r => r.DollarVol < WL.criteria.dvolCaution;
 let filt = { sig: null, q: '', sector: '', star: false, hold: false };
 function renderTiles() {
   const today = ROWS.filter(r => r.today.length).length;
-  const tiles = [{ k: 'TODAY', lbl: 'Signals today', val: today, sub: `of ${ROWS.length} stocks` }]
-    .concat(Object.entries(SIG).map(([k, s]) => ({
-      k, lbl: `<i class="pill" style="border:0;padding:0"><i style="background:var(${s.v})"></i></i>${s.name}`,
-      val: ROWS.filter(r => r.today.includes(k)).length,
-      sub: `${ROWS.filter(r => r.recent.includes(k)).length} in last 5 days`,
-    })));
-  document.getElementById('tiles').innerHTML = tiles.map(t =>
-    `<button class="tile" type="button" data-k="${t.k}" aria-pressed="${filt.sig === t.k}">
-       <div class="lbl">${t.lbl}</div><div class="val">${t.val}</div><div class="sub">${t.sub}</div></button>`).join('');
+  const n5 = k => ROWS.filter(r => r.recent.includes(k)).length;
+  const tiles = [{ k: 'TODAY', lbl: 'All signals', val: today, tip: 'Stocks with any signal today' }]
+    .concat(ORDER.map(k => ({ k, lbl: `<i style="background:var(${SIG[k].v})"></i>${k}`, val: ROWS.filter(r => r.today.includes(k)).length,
+      sub: `${n5(k)} in 5d`, tip: `${SIG[k].name}: signals today, and in the last 5 trading days` })));
+  document.getElementById('tiles').innerHTML = '<span class="tl">Today</span>' + tiles.map(t =>
+    `<button class="tile" type="button" data-k="${t.k}" aria-pressed="${filt.sig === t.k}" title="${t.tip}"><span class="lbl">${t.lbl}</span><b>${t.val}</b>${t.sub ? `<span class="sub">${t.sub}</span>` : ''}</button>`).join('');
   document.querySelectorAll('.tile').forEach(b => b.addEventListener('click', () => {
     filt.sig = filt.sig === b.dataset.k ? null : b.dataset.k; renderTiles(); renderList();
   }));
@@ -506,7 +509,7 @@ const linePath = (arr, s, n, X, Y) => {
 
 const a20c = v => v == null ? '--text-secondary' : v > 2 ? '--s8' : v > 1 ? '--s4' : v >= -1 ? '--s6' : '--text-secondary';
 const PANEL_DEFS = [
-  { id: 'price', h: 300, title: 'Price, EMAs and trailing stop' },
+  { id: 'price', h: 300, title: 'Price, EMAs and EMA10 stop' },
   { id: 'atrp', h: 80, title: 'ATR %', leg: [['--s2', 'ATR14 %'], ['--text-primary', '5-day average', 1]] },
   { id: 'atrx', h: 92, title: '× ATR from SMA50 (green = quiet)', leg: [['--s1', '(Close − SMA50) ÷ ATR', 'bar'], ['--text-primary', '5-day average', 1]] },
   { id: 'atr20', h: 80, title: '× ATR from EMA20', leg: [['--s6', '±1× near EMA20', 'bar'], ['--s4', '1–2× stretched', 'bar'], ['--s8', '>2× chasing', 'bar'], ['--text-primary', '5-day average', 1]] },
@@ -516,16 +519,14 @@ const PANEL_DEFS = [
   { id: 'rs', h: 44, title: 'RS rating' },
 ];
 const LEGEND = [
-  ['ln dash', '--text-secondary', 'Trailing stop (3×ATR, only moves up) · ✕ closed below it'],
+  ['ln dash', '--text-secondary', 'EMA10 stop for LP / RLD · ✕ sell next open'],
 ];
 
-// trailing stop: tstop = the line (empty while stopped out), tx = days the price closed below it
-function stopBox(C, L) {
-  if (!C.tstop) return ['—', 'after the next update'];                      // data from before the trailing stop existed
-  const ex = C.tx.filter(i => i <= L).at(-1);
-  if (C.tstop[L] != null && ex !== L) return [px(C.tstop[L]), sgn((C.tstop[L] / C.c[L] - 1) * 100) + ' from close'];
-  if (ex == null) return ['—', 'not started'];
-  return ['—', 'closed below ' + new Date(C.d[ex] + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })];
+// EMA10 stop: tstop = the line (empty without a trade), tx = days it says sell, tn = a signal on the last day
+function stopText(C, i) {
+  if (C.tx.includes(i)) return px(C.tstop[i]) + ' ✕ sell next open';
+  if (C.tstop[i] != null) return `${px(C.tstop[i])} (${sgn((C.tstop[i] / C.c[i] - 1) * 100)})`;
+  return C.tn && i === C.d.length - 1 ? 'new, starts next day' : '—';
 }
 // one piece per run, so the line never joins an exit to a lower restart
 function stopPath(C, S, N, X, Y) {
@@ -545,7 +546,6 @@ function renderStock() {
     if (!HIST && RANGE !== 252) return;
     const want = SEL, host = document.getElementById('panels');
     document.getElementById('sh').textContent = SEL;
-    document.getElementById('stats').innerHTML = '';
     host.innerHTML = '<div class="muted" style="padding:40px 0;text-align:center">Loading chart…</div>';
     fetch('charts/' + encodeURIComponent(SEL) + '.json').then(x => x.ok ? x.json() : Promise.reject())
       .then(j => { CH[want] = j; if (SEL === want) renderStock(); })
@@ -570,29 +570,21 @@ function renderStock() {
     [r.Sector, r.Industry, r.Specialty].filter(Boolean).join(' · ') + (r.MarketCap ? ` · Market cap ${money(r.MarketCap)}` : '') + (r.DollarVol ? ` · Avg $ volume ${money(r.DollarVol)}${isThin(r) ? ' (thin)' : ''}` : '') + (groupOf(r) ? ` · Group ${GLABEL(groupOf(r).score)[0]} (${groupOf(r).score} of 4)` : '') + (r.Earnings ? ` · Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}` : '');
 
   C.a20 ??= C.c.map((c, i) => c == null || C.e20[i] == null || !C.atrp[i] ? null : (c - C.e20[i]) / (C.atrp[i] * c / 100));
-  const a20L = C.a20[L];
-  const dist = (a, b) => a == null || b == null ? null : (a / b - 1) * 100;
-  const stats = [
-    ['RS', f1(r.RS).replace('.0', ''), `Δ20d ${sgn(r.RS20dpct)}`],
-    ['ATR %', f2(C.atrp[L]) + '%', `min ${WL.criteria.atr}%`],
-    ['× ATR from SMA50', sgn(C.atrx[L], 2, '×'), C.ss.includes(L) ? 'quiet' : '—'],
-    ['RSI (14)', f1(C.rsi[L]), C.rsi[L] >= 70 ? 'overbought zone' : C.rsi[L] < 53 ? 'below EPR dip level' : '—'],
-    ['Trailing stop', ...stopBox(C, L)],
-    ['× ATR from EMA20', `<span style="color:var(${a20c(a20L)})">${sgn(a20L, 2, '×')}</span>`, a20L == null ? '—' : a20L > 2 ? 'chasing' : a20L > 1 ? 'stretched' : a20L >= -1 ? 'near EMA20' : 'below EMA20'],
-    ['From SMA50', sgn(C.d50[L]), `SMA200 ${sgn(C.d200[L])}`],
-  ];
-  document.getElementById('stats').innerHTML = stats.map(([k, v, s]) =>
-    `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
   const priceLegend = LEGEND.map(([c, v, l]) =>
     `<span><i class="${c}" style="${c === 'bx' ? 'background' : 'border-color'}:var(${v})"></i>${l}</span>`).join('') +
-    Object.entries(SIG).map(([k, s]) => `<button type="button" class="sigbtn" data-sig="${k}" aria-pressed="${!HIDE.has(k)}" title="${HIDE.has(k) ? 'Show' : 'Hide'} ${k} on the chart"><i class="bx" style="background:var(${s.v})"></i><span>${k} = ${s.name}</span></button>`).join('');
+    ORDER.map(k => [k, SIG[k]]).map(([k, s]) => `<button type="button" class="sigbtn" data-sig="${k}" aria-pressed="${!HIDE.has(k)}" title="${s.name}: click to ${HIDE.has(k) ? 'show' : 'hide'} on the chart"><i class="bx" style="background:var(${s.v})"></i><span>${k}</span></button>`).join('');
 
   const host = document.getElementById('panels');
   const legIcon = (v, t) => t === 'tri' ? `<svg width="10" height="9" viewBox="0 0 10 9" aria-hidden="true"><path d="M5,1L9,8H1Z" fill="var(--surface)" stroke="var(${v})" stroke-width="1.2"/></svg>`
     : `<i class="${t === 'bar' ? 'bx' : t === 'dot' ? 'dt' : 'ln' + (t ? ' dash' : '')}" style="${t === 'bar' || t === 'dot' ? 'background' : 'border-color'}:var(${v})"></i>`;
   const legHtml = p => p.leg ? `<span class="legend" style="margin:0">${p.leg.map(([v, l, t]) => `<span>${legIcon(v, t)}${l}</span>`).join('')}</span>` : '';
   host.innerHTML = `<div class="legend">${priceLegend}</div><div class="tv">` +
-    PANEL_DEFS.map(p => `<div class="pane">${p.id === 'price' ? '<div class="read" id="read"></div>' : `<div class="ptitle"><span>${p.title}<span class="pv" id="pv-${p.id}"></span></span>${legHtml(p)}</div>`}<div class="chart" id="pc-${p.id}"></div></div>`).join('') + '</div>';
+    PANEL_DEFS.map(p => `<div class="pane${FOLD.has(p.id) ? ' folded' : ''}">${p.id === 'price' ? '<div class="read" id="read"></div>' : `<div class="ptitle"><button type="button" class="fold" data-p="${p.id}" aria-expanded="${!FOLD.has(p.id)}" title="${FOLD.has(p.id) ? 'Open' : 'Fold'}"><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M2,3L5,7L8,3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>${p.title}<span class="pv" id="pv-${p.id}"></span></span></button>${FOLD.has(p.id) ? '' : legHtml(p)}</div>`}<div class="chart" id="pc-${p.id}"></div></div>`).join('') + '</div>';
+  host.querySelectorAll('.fold').forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.p; FOLD.has(k) ? FOLD.delete(k) : FOLD.add(k);
+    try { localStorage.setItem('mbd-fold', JSON.stringify([...FOLD])); } catch (e) {}
+    renderStock(); document.querySelector(`.fold[data-p="${k}"]`)?.focus({ preventScroll: true });
+  }));
   host.querySelectorAll('.sigbtn').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.sig; HIDE.has(k) ? HIDE.delete(k) : HIDE.add(k);
     try { localStorage.setItem('mbd-sig-hidden', JSON.stringify([...HIDE])); } catch (e) {}
@@ -611,8 +603,9 @@ function renderStock() {
   for (let i = S + 1; i < N; i++) if (C.d[i].slice(5, 7) !== C.d[i - 1].slice(5, 7)) mticks.push(i);
 
   const hovers = [];
-  for (const p of PANEL_DEFS) {
-    const isLast = p === PANEL_DEFS[PANEL_DEFS.length - 1];
+  const OPEN = PANEL_DEFS.filter(p => !FOLD.has(p.id));
+  for (const p of OPEN) {
+    const isLast = p === OPEN[OPEN.length - 1];
     const H = p.h + 16 + (isLast ? 14 : 0), top = p.id === 'price' ? 8 : 24, bot = isLast ? 20 : 6, ih = H - top - bot;
     let lo = Infinity, hi = -Infinity;
     const ext = (...arrs) => { for (const a of arrs) for (let i = S; i < N; i++) { const v = a[i]; if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } } };
@@ -656,18 +649,23 @@ function renderStock() {
       for (const [k, v, w, dash] of [['s200', '--text-primary', 1.5], ['s50', '--s3', 1.5], ['e20', '--s7', 1.5], ['e10', '--s2', 1.5]])
         g += `<path d="${linePath(C[k], S, N, X, Y)}" fill="none" stroke="var(${v})" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
       if (C.tstop) {
-        g += `<path d="${stopPath(C, S, N, X, Y)}" fill="none" stroke="var(--text-secondary)" stroke-width="1" stroke-dasharray="2 3"/>`;
+        g += `<path d="${stopPath(C, S, N, X, Y)}" fill="none" stroke="var(--text-primary)" stroke-width="1.3" stroke-dasharray="4 3"/>`;
         for (const i of C.tx) if (i >= S && i < N)
-          g += `<path d="M${X(i) - 4},${Y(C.l[i]) + 7} l8,8 m0,-8 l-8,8" stroke="var(--text-secondary)" stroke-width="1.8" fill="none"><title>Closed below the trailing stop</title></path>`;
+          g += `<path d="M${X(i) - 4},${Y(C.l[i]) + 7} l8,8 m0,-8 l-8,8" stroke="var(--text-secondary)" stroke-width="1.8" fill="none"><title>EMA10 stop: sell at the next open</title></path>`;
       }
-      // signal markers above the high, stacked
+      // LP and RLD by name, the others as a small triangle; names move up when they would overlap
+      const put = [];
       for (let i = S; i < N; i++) {
-        let k = 0;
-        for (const [lbl, s] of Object.entries(SIG)) {
+        let y0 = Y(C.h[i]) - 5;
+        for (const lbl of ['EPR', 'BF', 'PP', 'LP', 'RLD']) {
+          const s = SIG[lbl];
           if (HIDE.has(lbl) || !SETS[s.key].has(i)) continue;
-          const y0 = Y(C.h[i]) - 6 - k * 15;
-          g += `<path d="M${X(i)},${y0} l-4,-6 h8 z" fill="var(${s.v})"/><text class="sig" x="${X(i)}" y="${y0 - 8}" text-anchor="middle" style="fill:var(${s.v})">${lbl}</text>`;
-          k++;
+          if (!MAIN.has(lbl)) { g += `<path d="M${X(i)},${y0} l-3,-5 h6 z" fill="var(${s.v})"><title>${s.name}</title></path>`; y0 -= 7; continue; }
+          let ty = y0 - 8; const w = lbl.length * 7 + 3;
+          while (put.some(q => Math.abs(q.x - X(i)) < (q.w + w) / 2 && Math.abs(q.y - ty) < 11)) ty -= 3;
+          put.push({ x: X(i), y: ty, w });
+          g += `<path d="M${X(i)},${y0} l-4,-6 h8 z" fill="var(${s.v})"/><text class="sig" x="${X(i)}" y="${ty}" text-anchor="middle" style="fill:var(${s.v})">${lbl}</text>`;
+          y0 = ty - 11;
         }
       }
       ends = [[C.c[LE], '--text-primary', px], [C.tstop && !C.tx.includes(LE) ? C.tstop[LE] : null, '--text-secondary', px]];
@@ -788,9 +786,9 @@ function renderStock() {
     const dv = (c, k, x) => `<span><i class="dot" style="background:var(${c})"></i>${k} <b>${x}</b></span>`;   // dot = that day's colour on its own chart
     document.getElementById('read').innerHTML =
       `<div class="top"><b>${fmtDate(C.d[i])}</b><span class="ohlc">${v('O', px(C.o[i]))}${v('H', px(C.h[i]))}${v('L', px(C.l[i]))}${v('C', px(C.c[i]))}</span><b style="color:var(${pc >= 0 ? '--up' : '--down'})">${sgn(pc, 2)}</b>${v('Vol', vol(C.v[i]))}${pills(day)}</div>` +
-      `<div class="ma">${ln('--s2', 'EMA10', px(C.e10[i]))}${ln('--s7', 'EMA20', px(C.e20[i]))}${ln('--s3', 'SMA50', px(C.s50[i]))}${ln('--text-primary', 'SMA200', px(C.s200[i]))}${ln('--text-secondary', 'Stop', C.tstop?.[i] != null ? px(C.tstop[i]) + (C.tx.includes(i) ? ' ✕' : '') : '—', 1)}</div>` +
+      `<div class="ma">${ln('--s2', 'EMA10', px(C.e10[i]))}${ln('--s7', 'EMA20', px(C.e20[i]))}${ln('--s3', 'SMA50', px(C.s50[i]))}${ln('--text-primary', 'SMA200', px(C.s200[i]))}${ln('--text-primary', 'EMA10 stop', stopText(C, i), 1)}</div>` +
       `<div class="ind">${dv('--s2', 'ATR % (5d)', `${f2(C.atrp[i])}% (${f2(C.atrp5[i])}%)`)}` +
-      `${dv(a20c(C.a20[i]), 'ATR × EMA20 (5d)', `${sgn(C.a20[i], 2, '×')} (${sgn(C.a205[i], 2, '×')})`)}${dv(C.atrx[i] == null ? '--text-secondary' : C.atrx[i] >= 0 ? '--s1' : '--s8', 'ATR × SMA50 (5d)', `${sgn(C.atrx[i], 2, '×')} (${sgn(C.atrx5[i], 2, '×')})`)}${v('RS rating', C.rsr[i] ?? '—')}${v('RS line vs EMA21', C.rsl[i] != null && C.rse[i] != null ? (C.rsl[i] >= C.rse[i] ? 'above' : 'below') : '—')}${v('RSI', f1(C.rsi[i]))}</div>`;
+      `${dv(a20c(C.a20[i]), 'ATR × EMA20 (5d)', `${sgn(C.a20[i], 2, '×')} (${sgn(C.a205[i], 2, '×')})`)}${dv(C.atrx[i] == null ? '--text-secondary' : C.atrx[i] >= 0 ? '--s1' : '--s8', 'ATR × SMA50 (5d)', `${sgn(C.atrx[i], 2, '×')} (${sgn(C.atrx5[i], 2, '×')})`)}${v('RS rating', (C.rsr[i] ?? '—') + (i === L && r.RS20dpct != null ? ` (${sgn(r.RS20dpct)} in 20d)` : ''))}${v('RS line vs EMA21', C.rsl[i] != null && C.rse[i] != null ? (C.rsl[i] >= C.rse[i] ? 'above' : 'below') : '—')}${v('RSI', f1(C.rsi[i]))}</div>`;
     const avg = (a, b) => `<b>${a}</b> (5d avg ${b})`;
     const T = {
       atrp: avg(f2(C.atrp[i]) + '%', f2(C.atrp5[i]) + '%'), atrx: avg(sgn(C.atrx[i], 2, '×'), sgn(C.atrx5[i], 2, '×')), atr20: avg(sgn(C.a20[i], 2, '×'), sgn(C.a205[i], 2, '×')),
@@ -877,7 +875,7 @@ function showDay() {
   renderHead(); fillSectors(); renderTiles(); renderList();
   const keep = SEL && BY[SEL] ? SEL : VIEW[0]?.Ticker;
   if (keep) select(keep, true);
-  else { SEL = null; ['sh', 'sdesc', 'stats', 'panels'].forEach(id => document.getElementById(id).innerHTML = ''); }
+  else { SEL = null; ['sh', 'sco', 'sdesc', 'panels'].forEach(id => document.getElementById(id).innerHTML = ''); }
   loadFresh();
 }
 const daySel = document.getElementById('day');

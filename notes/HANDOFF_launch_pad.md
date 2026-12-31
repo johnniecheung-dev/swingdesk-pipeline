@@ -664,6 +664,26 @@ simulation, and is worth more than the single run. For LP 3.5 it uses the older 
 The watchlist itself still starts at 3.0, and EPR, BF and PP have no range. Lists stored for earlier days keep their
 old tags. An LP run that starts outside the range gets no mark later.
 
+### The stop line on the chart is now `EMA_PCT` (31 Dec 2026)
+
+The 3×ATR line was the worst exit in the tests, so the watchlist chart shows `EMA_PCT` instead, as "EMA10 stop"
+(`ema10_stop` in `pipeline/watchlist.py`, settings `STOP_*`). It follows LP and RLD marks on days with RS ≥ 92 and a
+close above SMA50 and SMA200, bought at the next open, one trade at a time. It leaves out breadth and earnings. Sell days
+matched 496 of 500 trades in the owner's logs; the other 4 had sold half before earnings.
+
+**It is not the owner's real LP exit**, which stays `STOP_EMA_2_STAGES`. LP at ATR% 4.0–6.5, same-day order shuffled:
+
+| LP exit | Typical CAGR | 2015–2020 / 2021–2026 | 2022–2026 | Trades losing over 10% |
+|---|---|---|---|---|
+| `EMA_PCT` | 11.8% | 14.2% / 9.6% | 7.8% | 18% |
+| `STOP_EMA_2_STAGES` (from the 3.5 log) | 11.9% | 9.0% / 14.6% | 17.2% | 12% |
+
+A tie on return. The 2-stage stop has a real order at the broker. Hill at 4.0: 16.8% with `EMA_PCT`, 11.9% with 2-stage.
+
+Same day, page layout: the number boxes are gone (the numbers are in the chart's own lines), the signal tiles are one row
+of buttons, only LP and RLD are named on the chart (EPR, BF and PP are small triangles), and each pane folds by its
+title (RSI, SMA50/200 distance and RS rating start folded). Choices are kept in the browser.
+
 ### Also looked at: RS line cross
 
 RS line crossing its 21-day EMA near EMA20: a replay of about 2½ years gave +4.7% a trade with `EMA_PCT`, the same

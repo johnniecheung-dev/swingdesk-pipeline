@@ -141,6 +141,14 @@ RLD_MIN_ATR_SMA50 = 0.1    # close at least this many ATRs above SMA50
 RLD_ATR_PCT_MIN   = 4.0
 RLD_ATR_PCT_MAX   = 6.5
 
+# EMA10 stop: the line on the watchlist chart = EMA_PCT in the owner's Script 2B. It follows LP and RLD trades.
+STOP_EMA10_PCT      = 5.0    # line = highest EMA10 since the buy, minus this %...
+STOP_EMA10_BIG_PCT  = 3.0    # ...or this % on days the close is at least STOP_BIG_GAIN_PCT above the buy
+STOP_BIG_GAIN_PCT   = 20.0
+STOP_CONFIRM_DAYS   = 2      # closes in a row below the line -> sell at the next open
+STOP_CRASH_PCT      = 8.0    # once up STOP_BIG_GAIN_PCT: one close this % below the line is enough
+STOP_GAP_SKIP_PCT   = 5.0    # no trade if the next open is more than this % below the signal day's open
+
 # ── Group strength (Sectors & Groups page; groups = company_profile.specialty) ──
 GROUP_MIN_STOCKS   = 8     # smaller groups are left out: one stock would swing the result
 GROUP_PASS_PCT     = 60    # a share at or above this % passes

@@ -75,7 +75,6 @@ def series(data, bench):
     cd["ATR"] = cd["TR"].rolling(window=C.ATR_PERIOD).mean()
     cd["ATR_PCT"] = cd["ATR"] / c * 100
     cd["StopLoss"] = cd["high"].rolling(window=C.CHANDELIER_LOOKBACK).max() - C.ATR_MULTIPLIER * cd["ATR"]
-    cd["TrailStop"], cd["trail_exit"] = W.trail_stop(c, cd["StopLoss"], cd["EMA20"])
     cd["RSI"] = W.calc_RSI(c, 14)
     cd["Dist_SMA50_pct"] = (c - cd["SMA50"]) / cd["SMA50"] * 100
     cd["Dist_SMA200_pct"] = (c - cd["SMA200"]) / cd["SMA200"] * 100
@@ -91,6 +90,7 @@ def series(data, bench):
     cd["new_bull_flag"] = W._bf(cd)
     cd["new_pocket_pivot"] = W._pp(cd)
     cd["new_reload"] = W._reload(cd)
+    cd["TrailStop"], cd["trail_exit"], cd["trail_new"] = W.ema10_stop(cd)
     p25m = cd["SMA50_ATR_Multiple"].rolling(C.SWEETSPOT_LOOKBACK, min_periods=20).quantile(0.25)
     p25a = cd["ATR_PCT"].rolling(C.SWEETSPOT_LOOKBACK, min_periods=20).quantile(0.25)
     cd["sweet_spot"] = (cd["SMA50_ATR_Multiple"] <= p25m) & (cd["ATR_PCT"] <= p25a)
