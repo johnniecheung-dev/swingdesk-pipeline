@@ -658,6 +658,12 @@ simulation, and is worth more than the single run. For LP 3.5 it uses the older 
   trades had a median loss of about 4%, and the 19.38% was a lucky order.
 - LP by ATR% in the 2½-year replay, `EMA_PCT` / 2-stage, a trade: 3.5–4.0 +5.8% / +2.9%, 4.0–6.5 +5.4% / +2.9%, 6.5–8.0
   +3.7% / +3.3%, above 8.0 about +0.6% / +1.3%. So the maximum matters more than the minimum for LP.
+- **Looser maximum ATR% for RLD: tested, no gain, stays at 6.5** (asked after OKTA, 17 Dec 2026, was blocked at 8.15%).
+  Colab, minimum 4.0, gap skip off, as max: CAGR / max DD / 2015–2020 / 2021–2026 / 2022–2026. 6.5: 19.38% / −27.4% /
+  23.5% / 15.5% / 7.7%. 8.5: 18.59% / −28.49% / 19.1% / 17.5% / 11.1%. 9.5: 17.73% / −27.59% / 18.3% / 16.6% / 8.0%.
+  The bar for 8.5, set before the run, was better than 6.5 on both CAGR and drawdown. The three are close enough to be
+  luck, and the two new logs were not shuffled. In the 3-year replay the gain sat in one band (7.5–8.5, +7.9% a trade,
+  154 trades) with weak bands either side, and losses over 10% rose with ATR% (25% of trades at 4.0–6.5, 46% at 8.5–10).
 - Not run: LP 4.0 with `STOP_EMA_2_STAGES`, the owner's real exit. Bar: CAGR at least 12%, drawdown no deeper than −31.8%.
 
 **Live page since 31 Dec 2026: LP and RLD marks need ATR% 4.0–6.5 on the signal day** (`LP_ATR_PCT_*`, `RLD_ATR_PCT_*`).
