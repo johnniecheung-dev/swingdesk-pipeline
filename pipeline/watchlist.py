@@ -320,6 +320,7 @@ def _idx(s):
 def ema10_stop(df):
     """EMA_PCT exit for LP and RLD trades, one trade at a time. Buy at the open after the signal; from the next day on,
     2 closes in a row below the line (or one crash through it after a big gain) mean sell at the next open.
+    The line never moves down; Script 2B lets it drop when the gain falls back under 20%.
     Signals only count on days the stock passes the RS and trend rules. Breadth and earnings are not checked.
     Returns (line, exit, new): new = the last day has a signal that would start a trade at the next open."""
     o, c, e10 = (df[k].to_numpy(dtype=float) for k in ("open", "close", "EMA10"))
@@ -347,7 +348,7 @@ def ema10_stop(df):
             top = max(top, e10[j])
             is_big = c[j] >= buy * (1 + C.STOP_BIG_GAIN_PCT / 100)
             was_big |= is_big
-            line[j] = top * (big if is_big else normal)
+            line[j] = max(line[j - 1], top * (big if is_big else normal))     # never moves down
             below = below + 1 if c[j] < line[j] else 0
             if below >= C.STOP_CONFIRM_DAYS or (was_big and c[j] < line[j] * (1 - C.STOP_CRASH_PCT / 100)):
                 out[j] = True

@@ -671,6 +671,10 @@ The 3×ATR line was the worst exit in the tests, so the watchlist chart shows `E
 close above SMA50 and SMA200, bought at the next open, one trade at a time. It leaves out breadth and earnings. Sell days
 matched 496 of 500 trades in the owner's logs; the other 4 had sold half before earnings.
 
+The page's line never moves down, at the owner's request. In Script 2B it drops when the gain slips back under 20% (3% gap
+back to 5%). On about 2½ years of signals at ATR% 4.0–6.5 the two are level, never-down against 2B, a trade: LP +3.6%
+against +3.7%, RLD +2.1% both; 165 of 2,352 sells changed. The 11-year Colab results use the 2B version.
+
 **It is not the owner's real LP exit**, which stays `STOP_EMA_2_STAGES`. LP at ATR% 4.0–6.5, same-day order shuffled:
 
 | LP exit | Typical CAGR | 2015–2020 / 2021–2026 | 2022–2026 | Trades losing over 10% |

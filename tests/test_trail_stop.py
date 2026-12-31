@@ -19,9 +19,9 @@ eq = lambda a, b: np.testing.assert_allclose(a, b, equal_nan=True)
 # bought at the open of day 1; the line keeps the highest EMA10; one close below is not enough, two are
 line, out, new = run([100, 100, 104, 96, 100, 98, 97, 97], [100, 100, 104, 103, 103, 102, 101, 100], {0})
 eq(line, [nan, 95, 98.8, 98.8, 98.8, 98.8, 98.8, nan]); assert out == [6] and not new
-# 3% on days up 20% or more, back to 5% below that
+# 3% on days up 20% or more; below that the line stays where it was
 line, out, _ = run([100, 100, 121, 119], [100, 100, 110, 112], {0})
-eq(line, [nan, 95, 106.7, 106.4]); assert out == []
+eq(line, [nan, 95, 106.7, 106.7]); assert out == []
 # after +20%, one close more than 8% below the line is enough
 assert run([100, 100, 121, 96], [100, 100, 110, 110], {0})[1] == [3]
 assert run([100, 100, 119, 96], [100, 100, 110, 110], {0})[1] == []
@@ -49,6 +49,8 @@ for seed in range(40):
     s, x = cd["TrailStop"].to_numpy(), cd["trail_exit"].to_numpy()
     trades += x.sum()
     assert not np.isnan(s[x]).any()
+    for i in range(1, len(s)):               # never down within a trade
+        assert np.isnan(s[i]) or np.isnan(s[i - 1]) or x[i - 1] or s[i] >= s[i - 1]
     # a day's line must not change when later days are added
     np.testing.assert_array_equal(H.series(p.iloc[:600], bench)["TrailStop"], s[:600])
     # the live chart starts ~24 months back, the past-day files ~33: the last 126 days should agree

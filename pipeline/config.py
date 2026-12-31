@@ -141,7 +141,8 @@ RLD_MIN_ATR_SMA50 = 0.1    # close at least this many ATRs above SMA50
 RLD_ATR_PCT_MIN   = 4.0
 RLD_ATR_PCT_MAX   = 6.5
 
-# EMA10 stop: the line on the watchlist chart = EMA_PCT in the owner's Script 2B. It follows LP and RLD trades.
+# EMA10 stop: the line on the watchlist chart = EMA_PCT in the owner's Script 2B, but it
+# never moves down. It follows LP and RLD trades.
 STOP_EMA10_PCT      = 5.0    # line = highest EMA10 since the buy, minus this %...
 STOP_EMA10_BIG_PCT  = 3.0    # ...or this % on days the close is at least STOP_BIG_GAIN_PCT above the buy
 STOP_BIG_GAIN_PCT   = 20.0
