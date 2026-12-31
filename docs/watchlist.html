@@ -174,6 +174,9 @@ td.muted, .muted { color: var(--text-secondary); }
 .read > div { display: flex; flex-wrap: wrap; gap: 1px 12px; min-height: 19px; align-items: center; }
 .read span { white-space: nowrap; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
 .read b { color: var(--text-primary); font-weight: 600; }
+/* click a line's name to hide it */
+.read .lnbtn { cursor: pointer; border-radius: 4px; } .read .lnbtn:hover { color: var(--text-primary); }
+.read .lnbtn[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
 .read .ln { width: 12px; border-top: 2px solid; } .read .ln.dash { border-top-style: dashed; }
 .read .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .read .pill { margin: 0; color: var(--text-primary); } .read .pill i { flex: none; }
@@ -253,6 +256,9 @@ let HIDE = new Set();
 try { HIDE = new Set(JSON.parse(localStorage.getItem('mbd-sig-hidden')) || []); } catch (e) {}
 let FOLD = new Set(['rsi', 'dist', 'rs']);
 try { const f = JSON.parse(localStorage.getItem('mbd-fold')); if (Array.isArray(f)) FOLD = new Set(f); } catch (e) {}
+// price lines hidden by a click on their name, remembered
+let LOFF = new Set();
+try { LOFF = new Set(JSON.parse(localStorage.getItem('mbd-line-hidden')) || []); } catch (e) {}
 let ASOF = new Date(WL.asof + 'T00:00:00');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const f1 = v => v == null ? '—' : v.toFixed(1);
@@ -519,20 +525,22 @@ const PANEL_DEFS = [
   { id: 'rs', h: 44, title: 'RS rating' },
 ];
 const LEGEND = [
-  ['ln dash', '--text-secondary', 'EMA10 stop for LP / RLD · ✕ sell next open'],
+  ['ln dash', '--text-secondary', 'EMA10 stop for LP / RLD · ✕ sell next open · dotted = guide after any other mark'],
 ];
 
-// EMA10 stop: tstop = the line (empty without a trade), tx = days it says sell, tn = a signal on the last day
+// EMA10 stop: tstop = the line (empty without a trade), tx = days it says sell, tn = a signal on the last day; g, gx, gn = the same for the guide line
 function stopText(C, i) {
   if (C.tx.includes(i)) return px(C.tstop[i]) + ' ✕ sell next open';
   if (C.tstop[i] != null) return `${px(C.tstop[i])} (${sgn((C.tstop[i] / C.c[i] - 1) * 100)})`;
-  return C.tn && i === C.d.length - 1 ? 'new, starts next day' : '—';
+  if (C.gx?.includes(i)) return px(C.g[i]) + ' ✕ guide only';
+  if (C.g?.[i] != null) return `${px(C.g[i])} (${sgn((C.g[i] / C.c[i] - 1) * 100)}) guide only`;
+  return (C.tn || C.gn) && i === C.d.length - 1 ? 'new, starts next day' : '—';
 }
 // one piece per run, so the line never joins an exit to a lower restart
-function stopPath(C, S, N, X, Y) {
+function stopPath(C, S, N, X, Y, line = C.tstop, ex = C.tx) {
   let a = S, d = '';
-  for (const e of C.tx) if (e >= S && e < N) { d += linePath(C.tstop, a, e + 1, X, Y); a = e + 1; }
-  return d + linePath(C.tstop, a, N, X, Y);
+  for (const e of ex) if (e >= S && e < N) { d += linePath(line, a, e + 1, X, Y); a = e + 1; }
+  return d + linePath(line, a, N, X, Y);
 }
 
 let PY = null;   // price scale, for the cross cursor
@@ -585,6 +593,16 @@ function renderStock() {
     try { localStorage.setItem('mbd-fold', JSON.stringify([...FOLD])); } catch (e) {}
     renderStock(); document.querySelector(`.fold[data-p="${k}"]`)?.focus({ preventScroll: true });
   }));
+  const flipLine = ev => {
+    const b = ev.target.closest('.lnbtn');
+    if (!b || (ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ')) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const k = b.dataset.ln; LOFF.has(k) ? LOFF.delete(k) : LOFF.add(k);
+    try { localStorage.setItem('mbd-line-hidden', JSON.stringify([...LOFF])); } catch (e) {}
+    renderStock(); document.querySelector(`.lnbtn[data-ln="${k}"]`)?.focus({ preventScroll: true });
+  };
+  document.getElementById('read').addEventListener('click', flipLine);
+  document.getElementById('read').addEventListener('keydown', flipLine);
   host.querySelectorAll('.sigbtn').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.sig; HIDE.has(k) ? HIDE.delete(k) : HIDE.add(k);
     try { localStorage.setItem('mbd-sig-hidden', JSON.stringify([...HIDE])); } catch (e) {}
@@ -603,6 +621,7 @@ function renderStock() {
   for (let i = S + 1; i < N; i++) if (C.d[i].slice(5, 7) !== C.d[i - 1].slice(5, 7)) mticks.push(i);
 
   const hovers = [];
+  let nameTop = 4;
   const OPEN = PANEL_DEFS.filter(p => !FOLD.has(p.id));
   for (const p of OPEN) {
     const isLast = p === OPEN[OPEN.length - 1];
@@ -611,7 +630,7 @@ function renderStock() {
     const ext = (...arrs) => { for (const a of arrs) for (let i = S; i < N; i++) { const v = a[i]; if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } } };
     let body = '', refs = [], ends = [], tickFmt = v => String(+v.toFixed(4)), nt = 3;
 
-    if (p.id === 'price') { ext(C.l, C.h, C.e10, C.e20, C.s50, C.tstop || []); const pad = (hi - lo) * 0.14; hi += pad; lo -= (hi - lo) * 0.18; tickFmt = v => px(v); nt = 5; }
+    if (p.id === 'price') { ext(C.l, C.h, C.e10, C.e20, C.s50, C.tstop || [], C.g || []); const pad = (hi - lo) * 0.14; hi += pad; lo -= (hi - lo) * 0.18; tickFmt = v => px(v); nt = 5; }
     if (p.id === 'rs') { ext(C.rsr); lo = Math.max(0, Math.floor((lo - 3) / 5) * 5); hi = 100; tickFmt = v => v; nt = 1; }
     if (p.id === 'rsl') { ext(C.rsl, C.rse); const pd = (hi - lo) * 0.08; hi += pd; lo -= pd; tickFmt = v => v.toPrecision(3); }
     if (p.id === 'atrx') { ext(C.atrx); lo = Math.min(lo, -1); hi = Math.max(hi, 1); tickFmt = v => v + '×'; }
@@ -646,15 +665,21 @@ function renderStock() {
         g += `<rect x="${X(i) - cw / 2}" y="${yT}" width="${cw}" height="${Math.max(1, yB - yT)}" fill="${up ? 'var(--surface)' : col}" stroke="${col}" stroke-width="1"/>`;
       }
       // EMAs + stop
-      for (const [k, v, w, dash] of [['s200', '--text-primary', 1.5], ['s50', '--s3', 1.5], ['e20', '--s7', 1.5], ['e10', '--s2', 1.5]])
+      for (const [k, v, w, dash] of [['s200', '--text-primary', 1.5], ['s50', '--s3', 1.5], ['e20', '--s7', 1.5], ['e10', '--s2', 1.5]].filter(z => !LOFF.has(z[0])))
         g += `<path d="${linePath(C[k], S, N, X, Y)}" fill="none" stroke="var(${v})" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`;
-      if (C.tstop) {
+      if (C.g && !LOFF.has('stop')) {   // guide: the same line after any other mark, drawn lighter
+        g += `<path d="${stopPath(C, S, N, X, Y, C.g, C.gx)}" fill="none" stroke="var(--text-secondary)" stroke-width="1.4" stroke-dasharray="1.5 3" stroke-linecap="round"/>`;
+        for (const i of C.gx) if (i >= S && i < N)
+          g += `<path d="M${X(i) - 2.5},${Y(C.l[i]) + 7} l5,5 m0,-5 l-5,5" stroke="var(--text-secondary)" stroke-width="1.2" fill="none"><title>Guide line crossed</title></path>`;
+      }
+      if (C.tstop && !LOFF.has('stop')) {
         g += `<path d="${stopPath(C, S, N, X, Y)}" fill="none" stroke="var(--text-primary)" stroke-width="1.3" stroke-dasharray="4 3"/>`;
         for (const i of C.tx) if (i >= S && i < N)
           g += `<path d="M${X(i) - 4},${Y(C.l[i]) + 7} l8,8 m0,-8 l-8,8" stroke="var(--text-secondary)" stroke-width="1.8" fill="none"><title>EMA10 stop: sell at the next open</title></path>`;
       }
       // a triangle and name per signal, stacked; names move up when they would overlap
       const put = [];
+      nameTop = 4;
       for (let i = S; i < N; i++) {
         let y0 = Y(C.h[i]) - 5;
         for (const lbl of ['EPR', 'BF', 'PP', 'LP', 'RLD']) {
@@ -664,12 +689,13 @@ function renderStock() {
           const w = lbl.length * 7 + 3, x = X(i), box = () => [[x - 4, x + 4, y0 - 6, y0], [x - w / 2, x + w / 2, y0 - 17, y0 - 7]];
           while (box().some(a => put.some(q => a[0] < q[1] && a[1] > q[0] && a[2] < q[3] && a[3] > q[2]))) y0 -= 3;
           put.push(...box());
+          nameTop = Math.min(nameTop, y0 - 18);
           const ty = y0 - 8;
           g += `<path d="M${X(i)},${y0} l-4,-6 h8 z" fill="var(${s.v})"/><text class="sig" x="${X(i)}" y="${ty}" text-anchor="middle" style="fill:var(${s.v})">${lbl}</text>`;
           y0 = ty - 11;
         }
       }
-      ends = [[C.c[LE], '--text-primary', px], [C.tstop && !C.tx.includes(LE) ? C.tstop[LE] : null, '--text-secondary', px]];
+      ends = [[C.c[LE], '--text-primary', px], [C.tstop && !LOFF.has('stop') && !C.tx.includes(LE) ? C.tstop[LE] : null, '--text-secondary', px], [C.g && !LOFF.has('stop') && !C.gx.includes(LE) ? C.g[LE] : null, '--text-secondary', px]];
       // earnings marker: on its bar if inside the view, otherwise pinned at the right edge
       if (r.Earnings) {
         const ei = C.d.indexOf(r.Earnings);
@@ -775,6 +801,7 @@ function renderStock() {
     }
     g += `<rect class="hit" x="${m.l}" y="0" width="${iw}" height="${H}" fill="transparent"/>`;
     const el = document.getElementById('pc-' + p.id);
+    if (p.id === 'price') el.style.marginTop = Math.max(0, 4 - nameTop) + 'px';   // room for tall stacks of names
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(SEL)} ${p.title}">${g}</svg>`;
     hovers.push(el);
   }
@@ -783,11 +810,11 @@ function renderStock() {
   const show = (i, at) => {
     const pc = i > 0 ? (C.c[i] / C.c[i - 1] - 1) * 100 : null;
     const day = Object.entries(SIG).filter(([, s]) => SETS[s.key].has(i)).map(([k]) => k);
-    const v = (k, x) => `<span>${k} <b>${x}</b></span>`, ln = (c, k, x, d) => `<span><i class="ln${d ? ' dash' : ''}" style="border-color:var(${c})"></i>${k} <b>${x}</b></span>`;
+    const v = (k, x) => `<span>${k} <b>${x}</b></span>`, ln = (c, k, x, d, id) => `<span class="lnbtn" role="button" tabindex="0" data-ln="${id}" aria-pressed="${!LOFF.has(id)}" title="Click to ${LOFF.has(id) ? 'show' : 'hide'} this line"><i class="ln${d ? ' dash' : ''}" style="border-color:var(${c})"></i>${k} <b>${x}</b></span>`;
     const dv = (c, k, x) => `<span><i class="dot" style="background:var(${c})"></i>${k} <b>${x}</b></span>`;   // dot = that day's colour on its own chart
     document.getElementById('read').innerHTML =
       `<div class="top"><b>${fmtDate(C.d[i])}</b><span class="ohlc">${v('O', px(C.o[i]))}${v('H', px(C.h[i]))}${v('L', px(C.l[i]))}${v('C', px(C.c[i]))}</span><b style="color:var(${pc >= 0 ? '--up' : '--down'})">${sgn(pc, 2)}</b>${v('Vol', vol(C.v[i]))}${pills(day)}</div>` +
-      `<div class="ma">${ln('--s2', 'EMA10', px(C.e10[i]))}${ln('--s7', 'EMA20', px(C.e20[i]))}${ln('--s3', 'SMA50', px(C.s50[i]))}${ln('--text-primary', 'SMA200', px(C.s200[i]))}${ln('--text-primary', 'EMA10 stop', stopText(C, i), 1)}</div>` +
+      `<div class="ma">${ln('--s2', 'EMA10', px(C.e10[i]), 0, 'e10')}${ln('--s7', 'EMA20', px(C.e20[i]), 0, 'e20')}${ln('--s3', 'SMA50', px(C.s50[i]), 0, 's50')}${ln('--text-primary', 'SMA200', px(C.s200[i]), 0, 's200')}${ln('--text-primary', 'EMA10 stop', stopText(C, i), 1, 'stop')}</div>` +
       `<div class="ind">${dv('--s2', 'ATR % (5d)', `${f2(C.atrp[i])}% (${f2(C.atrp5[i])}%)`)}` +
       `${dv(a20c(C.a20[i]), 'ATR × EMA20 (5d)', `${sgn(C.a20[i], 2, '×')} (${sgn(C.a205[i], 2, '×')})`)}${dv(C.atrx[i] == null ? '--text-secondary' : C.atrx[i] >= 0 ? '--s1' : '--s8', 'ATR × SMA50 (5d)', `${sgn(C.atrx[i], 2, '×')} (${sgn(C.atrx5[i], 2, '×')})`)}${v('RS rating', (C.rsr[i] ?? '—') + (i === L && r.RS20dpct != null ? ` (${sgn(r.RS20dpct)} in 20d)` : ''))}${v('RS line vs EMA21', C.rsl[i] != null && C.rse[i] != null ? (C.rsl[i] >= C.rse[i] ? 'above' : 'below') : '—')}${v('RSI', f1(C.rsi[i]))}</div>`;
     const avg = (a, b) => `<b>${a}</b> (5d avg ${b})`;

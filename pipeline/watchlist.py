@@ -262,6 +262,8 @@ def compute(df):
         cd["pocket_pivot"] = _pp(cd)
         cd["new_reload"] = _reload(cd)
         cd["TrailStop"], cd["trail_exit"], cd["trail_new"] = ema10_stop(cd)
+        cd["GuideStop"], cd["guide_exit"], cd["guide_new"] = guide_stop(
+            cd, _lp_new(cd) | cd["new_reload"] | cd["epr"] | cd["bull_flag"] | cd["pocket_pivot"])
         p25m = cd["SMA50_ATR_Multiple"].rolling(C.SWEETSPOT_LOOKBACK, min_periods=20).quantile(0.25)
         p25a = cd["ATR_PCT"].rolling(C.SWEETSPOT_LOOKBACK, min_periods=20).quantile(0.25)
         cd["sweet_spot"] = (cd["SMA50_ATR_Multiple"] <= p25m) & (cd["ATR_PCT"] <= p25a)
@@ -317,6 +319,26 @@ def _idx(s):
     return [int(i) for i in np.flatnonzero(s.fillna(False).astype(bool).values)]
 
 
+def _follow(o, c, e10, b, line, out, busy=None):
+    """Write the EMA10 stop of a trade bought at the open of day b into line / out.
+    Returns the sell day, the first day `busy` is set, or len(c) when the trade is still open."""
+    normal, big = 1 - C.STOP_EMA10_PCT / 100, 1 - C.STOP_EMA10_BIG_PCT / 100
+    top, was_big, below = e10[b], False, 0
+    line[b] = top * normal
+    for j in range(b + 1, len(c)):
+        if busy is not None and busy[j]:
+            return j
+        top = max(top, e10[j])
+        is_big = c[j] >= o[b] * (1 + C.STOP_BIG_GAIN_PCT / 100)
+        was_big |= is_big
+        line[j] = max(line[j - 1], top * (big if is_big else normal))     # never moves down
+        below = below + 1 if c[j] < line[j] else 0
+        if below >= C.STOP_CONFIRM_DAYS or (was_big and c[j] < line[j] * (1 - C.STOP_CRASH_PCT / 100)):
+            out[j] = True
+            return j
+    return len(c)
+
+
 def ema10_stop(df):
     """EMA_PCT exit for LP and RLD trades, one trade at a time. Buy at the open after the signal; from the next day on,
     2 closes in a row below the line (or one crash through it after a big gain) mean sell at the next open.
@@ -328,7 +350,6 @@ def ema10_stop(df):
            & (df["close"] > df["SMA50"]) & (df["close"] >= df["SMA200"])).to_numpy(dtype=bool)
     n = len(c)
     line, out, new, i = np.full(n, np.nan), np.zeros(n, dtype=bool), False, 0
-    normal, big = 1 - C.STOP_EMA10_PCT / 100, 1 - C.STOP_EMA10_BIG_PCT / 100
     while i < n:
         if not sig[i]:
             i += 1
@@ -341,20 +362,29 @@ def ema10_stop(df):
         if not buy >= o[i] * (1 - C.STOP_GAP_SKIP_PCT / 100):     # also when an open is missing
             i += 1
             continue
-        top, was_big, below = e10[b], False, 0
-        line[b] = top * normal
-        i = n
-        for j in range(b + 1, n):
-            top = max(top, e10[j])
-            is_big = c[j] >= buy * (1 + C.STOP_BIG_GAIN_PCT / 100)
-            was_big |= is_big
-            line[j] = max(line[j - 1], top * (big if is_big else normal))     # never moves down
-            below = below + 1 if c[j] < line[j] else 0
-            if below >= C.STOP_CONFIRM_DAYS or (was_big and c[j] < line[j] * (1 - C.STOP_CRASH_PCT / 100)):
-                out[j] = True
-                i = j                         # a new signal on the sell day can start the next trade
-                break
+        i = _follow(o, c, e10, b, line, out)      # a new signal on the sell day can start the next trade
     return line, out, new
+
+
+def guide_stop(df, marks):
+    """The same line after any other mark (EPR, BF, PP, or an LP outside the rules), as a guide only: not tested as an exit.
+    One at a time, and only while no LP / RLD line (TrailStop) is running. Returns (line, exit, new) like ema10_stop."""
+    o, c, e10 = (df[k].to_numpy(dtype=float) for k in ("open", "close", "EMA10"))
+    sig, sold = marks.to_numpy(dtype=bool), df["trail_exit"].to_numpy(dtype=bool)
+    busy = df["TrailStop"].notna().to_numpy()
+    n = len(c)
+    line, out, new, i = np.full(n, np.nan), np.zeros(n, dtype=bool), False, 0
+    while i < n:
+        if not sig[i] or (busy[i] and not sold[i]):
+            i += 1
+        elif i == n - 1:
+            new = not df["trail_new"].iloc[-1]
+            break
+        elif busy[i + 1] or np.isnan(o[i + 1]):
+            i += 1
+        else:
+            i = _follow(o, c, e10, i + 1, line, out, busy)
+    return line, out, bool(new)
 
 
 def _chart(p):
@@ -372,6 +402,7 @@ def _chart(p):
         "rld": _idx(p["RS_Line_leads_price"]), "rcx": _idx(p["RS_Line_cross_above"]),
         "reload": _idx(p["new_reload"]),      # the RLD signal ("rld" above is the RS line dot)
         "ss": _idx(p["sweet_spot"]), "tx": _idx(p["trail_exit"]), "tn": int(p["trail_new"].iloc[-1]),
+        "g": ser("GuideStop"), "gx": _idx(p["guide_exit"]), "gn": int(p["guide_new"].iloc[-1]),
     }
 
 
