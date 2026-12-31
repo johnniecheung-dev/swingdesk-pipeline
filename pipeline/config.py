@@ -107,6 +107,8 @@ LP_REQUIRE_UPTREND    = True
 LP_ATR_RELATIVE_MAX   = 1.15
 LP_MIN_PRIOR_MOVE     = 15.0
 LP_ATR_DIST_EMA20_MAX = 2.0
+LP_ATR_PCT_MIN        = 4.0    # ATR% range on the signal day (the list itself starts at ATR_PCT_MIN)
+LP_ATR_PCT_MAX        = 6.5
 
 # EMA Pullback Rebound
 EPR_RSI_DIP_THRESHOLD = 53.0
@@ -136,7 +138,7 @@ RLD_LOOKBACK_BARS = 20     # the 5-day average of (close - EMA20) / ATR topped w
 RLD_MIN_DIP       = 0.5    # ...and then fell at least this much
 RLD_MAX_ATR_EMA20 = 1.9    # close at most this many ATRs above EMA20
 RLD_MIN_ATR_SMA50 = 0.1    # close at least this many ATRs above SMA50
-RLD_ATR_PCT_MIN   = 3.0
+RLD_ATR_PCT_MIN   = 4.0
 RLD_ATR_PCT_MAX   = 6.5
 
 # ── Group strength (Sectors & Groups page; groups = company_profile.specialty) ──

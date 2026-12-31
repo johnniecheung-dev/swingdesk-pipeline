@@ -1,4 +1,4 @@
-"""The Reload (RLD) signal: matches a plain day-by-day version of the rule, live and past-day charts agree."""
+"""The LP ATR% range, and the Reload (RLD) signal: matches a plain day-by-day version of the rule, live and past-day charts agree."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np, pandas as pd
@@ -16,7 +16,7 @@ def plain(cd):
         if i >= 230:
             top = [avg(x20, j) for j in range(i - 20, i + 1)]
             k = top.index(max(top))
-            on = (c[i] > s50[i] and c[i] >= s200[i] and 3 <= atr[i] / c[i] * 100 <= 6.5
+            on = (c[i] > s50[i] and c[i] >= s200[i] and 4 <= atr[i] / c[i] * 100 <= 6.5
                   and 0 < x20[i] <= 1.9 and x50[i] >= 0.1 and top[k] - min(top[k:]) >= 0.5
                   and avg(x20, i) > avg(x20, i - 1) > avg(x20, i - 2) and avg(x50, i) > avg(x50, i - 1) > avg(x50, i - 2)
                   and x20[i] >= avg(x20, i) and x50[i] >= avg(x50, i))
@@ -26,7 +26,7 @@ def plain(cd):
     return out
 
 
-total = 0
+total = lp_all = lp_kept = 0
 for seed in range(40):
     rng = np.random.default_rng(seed)
     n = 700
@@ -43,8 +43,12 @@ for seed in range(40):
     # a day's signal must not change when later days are added
     np.testing.assert_array_equal(H.series(p.iloc[:600], bench)["new_reload"], cd["new_reload"][:600])
     assert W._chart(cd)["reload"] == list(np.flatnonzero(cd["new_reload"]))
+    lp, a = cd["launch_pad"].to_numpy(bool), cd["ATR_PCT"].to_numpy()
+    first = [i for i in range(n) if lp[i] and not (i and lp[i - 1])]
+    assert list(np.flatnonzero(cd["new_launch_pad"])) == [i for i in first if 4 <= a[i] <= 6.5]
+    lp_all += len(first); lp_kept += int(cd["new_launch_pad"].sum())
     recent, today = H._sig_strings(cd)
     has = today.fillna("").str.split("+").apply(lambda s: "RLD" in s)
     assert (has == cd["new_reload"]).all()
-assert total > 100, total
-print("ok:", total, "signals")
+assert total > 100 and 0 < lp_kept < lp_all, (total, lp_kept, lp_all)
+print("ok:", total, "Reload signals;", lp_kept, "of", lp_all, "LP runs start in the ATR% range")

@@ -578,7 +578,7 @@ show each signal; this affects the chart only.
 - The EMA20 5-day line made a top in the last 20 days, then dipped at least 0.5 below it.
 - Both 5-day lines have risen 2 days in a row, and both multiples are at or above their own 5-day line.
 - ×ATR from EMA20 is above 0 and at most 1.9. ×ATR from SMA50 is at least 0.1.
-- First day of a run only. RS ≥ 92, close > SMA50 and ≥ SMA200, ATR% 3–6.5, breadth ≥ 55%.
+- First day of a run only. RS ≥ 92, close > SMA50 and ≥ SMA200, ATR% 3–6.5 (4–6.5 since the test below), breadth ≥ 55%.
 - Skip if the next open is more than 5% below the signal day's open.
 - Earnings rule and the per-day and per-sector entry limits are the same as LP.
 
@@ -635,6 +635,35 @@ other.
 - Part of the gap may be luck: removing the same number of trades at random gave 7% to 15% a year (5–95% range).
 - No Colab run needed.
 
+### ATR% minimum of 4.0, for both signals (31 Dec 2026)
+
+Colab, maximum 6.5 throughout, `EMA_PCT` next open. "Typical" is the median after shuffling the same-day order in our own
+simulation, and is worth more than the single run. For LP 3.5 it uses the older log, sold at the close.
+
+| | Gap skip | CAGR | Max DD | 2015–2020 / 2021–2026 | 2022–2026 | Typical |
+|---|---|---|---|---|---|---|
+| Hill 3.0 | on | 14.81% | −28.6% | 16.0% / 13.3% | 8.4% | 11.8% |
+| **Hill 4.0** | on | 16.35% | −25.9% | 21.5% / 11.5% | 4.2% | **16.8%** |
+| Hill 4.0 | off | 19.38% | −27.4% | 23.5% / 15.5% | 7.7% | 16.5% |
+| LP 3.5 | off | 9.67% | −30.4% | 12.3% / 6.6% | 8.6% | 10.8% |
+| LP 4.0 | on | 12.43% | −35.8% | 14.7% / 10.0% | 7.8% | 12.0% |
+| **LP 4.0** | off | 12.64% | −30.9% | 15.4% / 9.8% | 9.0% | 11.8% |
+
+- LP's bar was CAGR at least 12% and a drawdown no deeper than −30.4%, gap skip off. It missed the drawdown by half a point.
+- The gain is about +4.7 points for Hill and only +1 for LP. The rest of LP's jump was the order of trades.
+- **4.0 was chosen after seeing the data.** It is the peak of eight cut-offs (Hill, typical: 3.0 11.8%, 3.25 9.6%,
+  3.5 10.4%, 3.75 12.7%, 4.0 16.5%, 4.25 15.4%, 4.5 12.5%, 5.0 11.6%). Expect about 12–15% from Hill, not 16–19%.
+- Without its 10 best trades: Hill 4.0 10.9%, LP 4.0 7.6%.
+- The 5% gap skip makes no difference to the return (typical results within 0.3 points). It stays on: the skipped
+  trades had a median loss of about 4%, and the 19.38% was a lucky order.
+- LP by ATR% in the 2½-year replay, `EMA_PCT` / 2-stage, a trade: 3.5–4.0 +5.8% / +2.9%, 4.0–6.5 +5.4% / +2.9%, 6.5–8.0
+  +3.7% / +3.3%, above 8.0 about +0.6% / +1.3%. So the maximum matters more than the minimum for LP.
+- Not run: LP 4.0 with `STOP_EMA_2_STAGES`, the owner's real exit. Bar: CAGR at least 12%, drawdown no deeper than −31.8%.
+
+**Live page since 31 Dec 2026: LP and RLD marks need ATR% 4.0–6.5 on the signal day** (`LP_ATR_PCT_*`, `RLD_ATR_PCT_*`).
+The watchlist itself still starts at 3.0, and EPR, BF and PP have no range. Lists stored for earlier days keep their
+old tags. An LP run that starts outside the range gets no mark later.
+
 ### Also looked at: RS line cross
 
 RS line crossing its 21-day EMA near EMA20: a replay of about 2½ years gave +4.7% a trade with `EMA_PCT`, the same
@@ -643,7 +672,7 @@ with or without the cross, and below LP's +5.4%. No Colab run; closed.
 ### Decisions
 
 - Real money stays on LP with `STOP_EMA_2_STAGES`.
-- The hill rule with `EMA_PCT` is fixed as above and goes on paper only. Compare after 30 closed trades of each.
+- The hill rule with `EMA_PCT` and ATR% 4.0–6.5 is now fixed and goes on paper only. Compare after 30 closed trades of each.
 - No more exit tests and no changes to the hill settings. The one exception is `STOP_EMA_PCT` (`EMA_PCT` plus the
   5-day-low stop), to be run once only if the owner wants to trade hill with real money. Bar: CAGR at least 12%,
   drawdown no deeper than −28.6%.

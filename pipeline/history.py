@@ -86,7 +86,7 @@ def series(data, bench):
     above = cd["RS_Line"] > cd["RS_Line_EMA21"]
     cd["RS_Line_cross_above"] = above & ~above.shift(1, fill_value=False)
     cd["launch_pad"] = W._lp(cd)
-    cd["new_launch_pad"] = cd["launch_pad"] & ~cd["launch_pad"].shift(1, fill_value=False)
+    cd["new_launch_pad"] = W._lp_new(cd)
     cd["new_epr"] = W._epr(cd)
     cd["new_bull_flag"] = W._bf(cd)
     cd["new_pocket_pivot"] = W._pp(cd)

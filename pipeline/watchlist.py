@@ -106,6 +106,13 @@ def _lp(df):
     return (uptrend & prior_ok & price_ok & atr_ok & spread_ok).fillna(False).astype(bool)
 
 
+def _lp_new(df):
+    """LP mark: first day of a Launch Pad run, only if that day's ATR% is in range.
+    A run that starts outside the range gets no mark later."""
+    lp = df["launch_pad"]
+    return lp & ~lp.shift(1, fill_value=False) & df["ATR_PCT"].between(C.LP_ATR_PCT_MIN, C.LP_ATR_PCT_MAX)
+
+
 def _epr(df):
     c, o, e10, e20, e50, rsi = df["close"], df["open"], df["EMA10"], df["EMA20"], df["EMA50"], df["RSI"]
     ema50_rising = e50 > e50.shift(C.EPR_EMA50_SLOPE_BARS)
@@ -266,7 +273,7 @@ def compute(df):
         price_new_high = pdf["close"] >= pdf["close"].expanding().max().shift(1)
         price_recent = price_new_high.astype(float).rolling(5, min_periods=1).max().astype(bool)
         pdf["RS_Line_leads_price"] = pdf["RS_Line_new_high"] & ~price_recent
-        pdf["new_launch_pad"] = pdf["launch_pad"] & ~pdf["launch_pad"].shift(1, fill_value=False)
+        pdf["new_launch_pad"] = _lp_new(pdf)
         pdf["new_epr"] = pdf["epr"]
         pdf["new_bull_flag"] = pdf["bull_flag"]
         pdf["new_pocket_pivot"] = pdf["pocket_pivot"]
