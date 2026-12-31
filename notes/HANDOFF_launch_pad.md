@@ -558,10 +558,17 @@ June 2020.
 - LP base: 9.67% with `EMA_PCT`, 9.99% with `STOP_EMA_2_STAGES`. SPY made about 13.1% on price.
 - Keep LP; BO is not added to the live page. Recommended to the owner: no more entry or exit tests on these years.
 
-## 31 Dec 2026: hill rule, a paper-trading candidate with `EMA_PCT`
+## 31 Dec 2026: Reload (RLD, called HILL in the scripts), a paper-trading candidate with `EMA_PCT`
 
 The owner's own idea, first drawn in Pine, then tested in Colab with Script 2B v2.11.0 (`SIGNAL_MODE = "HILL"`,
-owner's copy, not in this repo). It is **not** on the live page.
+owner's copy, not in this repo). The owner named it **Reload (RLD)**. The scripts and saved logs still say HILL, and
+so do the tables below.
+
+On the watchlist it is `_reload` in `pipeline/watchlist.py` (settings `RLD_*` in `config.py`): an RLD mark on the
+chart, a tag in the list and a tile. The chart data key is `reload`, because `rld` was already the "RS line leads
+price" dot. The mark does not check breadth or the 5% gap. Stored past days before the first run with it have no
+RLD tags in their list, but the charts show the marks. The signal legend on the chart can be clicked to hide or
+show each signal; this affects the chart only.
 
 ### The rule
 
@@ -621,4 +628,4 @@ with or without the cross, and below LP's +5.4%. No Colab run; closed.
 - No more exit tests and no changes to the hill settings. The one exception is `STOP_EMA_PCT` (`EMA_PCT` plus the
   5-day-low stop), to be run once only if the owner wants to trade hill with real money. Bar: CAGR at least 12%,
   drawdown no deeper than −28.6%.
-- Offered, not agreed: a HILL mark on the watchlist chart to make paper tracking easier.
+- The RLD mark is there to make paper tracking easier. It is not a reason to trade it with real money.

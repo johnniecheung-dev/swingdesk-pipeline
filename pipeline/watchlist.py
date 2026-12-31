@@ -1,6 +1,6 @@
 """Step 4: Watchlist data → docs/watchlist_data.js
 
-Same indicators, qualification rules and signals (LP, EPR, BF, PP) as your
+Same indicators, qualification rules and signals (LP, EPR, BF, PP; RLD was added later) as your
 Combined Watchlist script (vectorised paths). Changes:
   - a ticker qualifies only if it has a bar on the latest date, so delisted
     stocks and tickers that failed today's download can't show stale data
@@ -25,7 +25,7 @@ from . import config as C
 
 RS_COL = "rs_rating_3m" if C.RS_HORIZON == "3m" else "rs_rating"
 _SIG_COLS = [("new_launch_pad", "LP"), ("new_epr", "EPR"), ("new_bull_flag", "BF"),
-             ("new_pocket_pivot", "PP")]
+             ("new_pocket_pivot", "PP"), ("new_reload", "RLD")]
 
 
 def query_sql(start, end):
@@ -162,6 +162,26 @@ def _pp(df):
     return _apply_cooldown(raw, C.PP_COOLDOWN_BARS)
 
 
+def _reload(df):
+    """Reload: the stock was stretched above EMA20, cooled off and is turning up again.
+    True on the first day of a run only, and only if the RS rating passes on that day."""
+    c, atr = df["close"], df["ATR"].replace(0, np.nan)
+    x20, x50 = (c - df["EMA20"]) / atr, df["SMA50_ATR_Multiple"]
+    a20, a50 = x20.rolling(5).mean(), x50.rolling(5).mean()
+
+    def _dip(w):                       # top of the window minus the lowest point after it
+        k = int(np.argmax(w))
+        return w[k] - w[k:].min()
+
+    dip = a20.rolling(C.RLD_LOOKBACK_BARS + 1).apply(_dip, raw=True)
+    rising = lambda s: (s > s.shift(1)) & (s.shift(1) > s.shift(2))
+    on = ((c > df["SMA50"]) & (c >= df["SMA200"])
+          & df["ATR_PCT"].between(C.RLD_ATR_PCT_MIN, C.RLD_ATR_PCT_MAX)
+          & (x20 > 0) & (x20 <= C.RLD_MAX_ATR_EMA20) & (x50 >= C.RLD_MIN_ATR_SMA50)
+          & (dip >= C.RLD_MIN_DIP) & rising(a20) & rising(a50) & (x20 >= a20) & (x50 >= a50))
+    return on & ~on.shift(1, fill_value=False) & (df[RS_COL] >= C.RS_THRESHOLD)
+
+
 def _last_notnull(s, default=""):
     s = s.dropna()
     return s.iloc[-1] if len(s) else default
@@ -234,6 +254,7 @@ def compute(df):
         cd["epr"] = _epr(cd)
         cd["bull_flag"] = _bf(cd)
         cd["pocket_pivot"] = _pp(cd)
+        cd["new_reload"] = _reload(cd)
         p25m = cd["SMA50_ATR_Multiple"].rolling(C.SWEETSPOT_LOOKBACK, min_periods=20).quantile(0.25)
         p25a = cd["ATR_PCT"].rolling(C.SWEETSPOT_LOOKBACK, min_periods=20).quantile(0.25)
         cd["sweet_spot"] = (cd["SMA50_ATR_Multiple"] <= p25m) & (cd["ATR_PCT"] <= p25a)
@@ -322,6 +343,7 @@ def _chart(p):
         "lp": _idx(p["new_launch_pad"]), "epr": _idx(p["new_epr"]), "bf": _idx(p["new_bull_flag"]),
         "pp": _idx(p["new_pocket_pivot"]), "rnh": _idx(p["RS_Line_new_high"]),
         "rld": _idx(p["RS_Line_leads_price"]), "rcx": _idx(p["RS_Line_cross_above"]),
+        "reload": _idx(p["new_reload"]),      # the RLD signal ("rld" above is the RS line dot)
         "ss": _idx(p["sweet_spot"]), "tx": _idx(p["trail_exit"]),
     }
 

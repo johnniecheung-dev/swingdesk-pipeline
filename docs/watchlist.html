@@ -147,6 +147,10 @@ td.muted, .muted { color: var(--text-secondary); }
 .legend .ln { width: 16px; border-top: 2px solid; display: inline-block; }
 .legend .ln.dash { border-top-style: dashed; }
 .legend .dt { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.sigbtn { display: inline-flex; align-items: center; gap: 5px; font: inherit; color: inherit; background: none; border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; cursor: pointer; }
+.sigbtn:hover { background: color-mix(in srgb, var(--s1) 8%, transparent); }
+.sigbtn[aria-pressed="false"] { opacity: .5; } .sigbtn[aria-pressed="false"] span { text-decoration: line-through; } .sigbtn[aria-pressed="false"] .bx { filter: grayscale(1); }
+@media (max-width: 640px) { .sigbtn { padding: 5px 10px; } }
 .legend .bx { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 .tv { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-top: 6px; }
 .pane { position: relative; padding: 0 8px; }
@@ -238,7 +242,11 @@ const SIG = {
   EPR: { name: 'EMA Pullback Rebound', v: '--s4', key: 'epr' },
   BF:  { name: 'Bull Flag',           v: '--s5', key: 'bf'  },
   PP:  { name: 'Pocket Pivot',        v: '--s3', key: 'pp'  },
+  RLD: { name: 'Reload',              v: '--s7', key: 'reload' },
 };
+// signals hidden on the chart, remembered in this browser
+let HIDE = new Set();
+try { HIDE = new Set(JSON.parse(localStorage.getItem('mbd-sig-hidden')) || []); } catch (e) {}
 let ASOF = new Date(WL.asof + 'T00:00:00');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const f1 = v => v == null ? '—' : v.toFixed(1);
@@ -577,7 +585,7 @@ function renderStock() {
     `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
   const priceLegend = LEGEND.map(([c, v, l]) =>
     `<span><i class="${c}" style="${c === 'bx' ? 'background' : 'border-color'}:var(${v})"></i>${l}</span>`).join('') +
-    Object.entries(SIG).map(([k, s]) => `<span><i class="bx" style="background:var(${s.v})"></i>${k} = ${s.name}</span>`).join('');
+    Object.entries(SIG).map(([k, s]) => `<button type="button" class="sigbtn" data-sig="${k}" aria-pressed="${!HIDE.has(k)}" title="${HIDE.has(k) ? 'Show' : 'Hide'} ${k} on the chart"><i class="bx" style="background:var(${s.v})"></i><span>${k} = ${s.name}</span></button>`).join('');
 
   const host = document.getElementById('panels');
   const legIcon = (v, t) => t === 'tri' ? `<svg width="10" height="9" viewBox="0 0 10 9" aria-hidden="true"><path d="M5,1L9,8H1Z" fill="var(--surface)" stroke="var(${v})" stroke-width="1.2"/></svg>`
@@ -585,6 +593,11 @@ function renderStock() {
   const legHtml = p => p.leg ? `<span class="legend" style="margin:0">${p.leg.map(([v, l, t]) => `<span>${legIcon(v, t)}${l}</span>`).join('')}</span>` : '';
   host.innerHTML = `<div class="legend">${priceLegend}</div><div class="tv">` +
     PANEL_DEFS.map(p => `<div class="pane">${p.id === 'price' ? '<div class="read" id="read"></div>' : `<div class="ptitle"><span>${p.title}<span class="pv" id="pv-${p.id}"></span></span>${legHtml(p)}</div>`}<div class="chart" id="pc-${p.id}"></div></div>`).join('') + '</div>';
+  host.querySelectorAll('.sigbtn').forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.sig; HIDE.has(k) ? HIDE.delete(k) : HIDE.add(k);
+    try { localStorage.setItem('mbd-sig-hidden', JSON.stringify([...HIDE])); } catch (e) {}
+    renderStock(); document.querySelector(`.sigbtn[data-sig="${k}"]`)?.focus({ preventScroll: true });
+  }));
   const ma5 = a => a.map((_, i) => { if (i < 4) return null; let t = 0; for (let j = i - 4; j <= i; j++) { if (a[j] == null) return null; t += a[j]; } return t / 5; });
   C.atrx5 ??= ma5(C.atrx); C.atrp5 ??= ma5(C.atrp); C.a205 ??= ma5(C.a20);
   const W = document.getElementById('pc-price').clientWidth, m = { l: 44, r: 56 };
@@ -651,7 +664,7 @@ function renderStock() {
       for (let i = S; i < N; i++) {
         let k = 0;
         for (const [lbl, s] of Object.entries(SIG)) {
-          if (!SETS[s.key].has(i)) continue;
+          if (HIDE.has(lbl) || !SETS[s.key].has(i)) continue;
           const y0 = Y(C.h[i]) - 6 - k * 15;
           g += `<path d="M${X(i)},${y0} l-4,-6 h8 z" fill="var(${s.v})"/><text class="sig" x="${X(i)}" y="${y0 - 8}" text-anchor="middle" style="fill:var(${s.v})">${lbl}</text>`;
           k++;

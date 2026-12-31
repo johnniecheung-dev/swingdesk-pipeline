@@ -131,6 +131,14 @@ PP_MAX_ATR_EXTENSION = 2.0
 PP_COOLDOWN_BARS     = 5
 PP_REQUIRE_UPTREND   = True
 
+# Reload (called HILL in the owner's Colab Script 2B; settings are fixed, see notes/HANDOFF_launch_pad.md)
+RLD_LOOKBACK_BARS = 20     # the 5-day average of (close - EMA20) / ATR topped within this many bars...
+RLD_MIN_DIP       = 0.5    # ...and then fell at least this much
+RLD_MAX_ATR_EMA20 = 1.9    # close at most this many ATRs above EMA20
+RLD_MIN_ATR_SMA50 = 0.1    # close at least this many ATRs above SMA50
+RLD_ATR_PCT_MIN   = 3.0
+RLD_ATR_PCT_MAX   = 6.5
+
 # ── Group strength (Sectors & Groups page; groups = company_profile.specialty) ──
 GROUP_MIN_STOCKS   = 8     # smaller groups are left out: one stock would swing the result
 GROUP_PASS_PCT     = 60    # a share at or above this % passes

@@ -56,7 +56,7 @@ KEYS = [("Date", "date"), ("Ticker", "ticker"), ("Open", "open"), ("Close", "clo
         ("RS20dpct", "rs20dpct"), ("Signal_today", "signal_today"), ("Sector", "sector"),
         ("Industry", "industry"), ("Specialty", "specialty"), ("Earnings", "earnings")]
 _SIGS = [("new_launch_pad", "LP"), ("new_epr", "EPR"), ("new_bull_flag", "BF"),
-         ("new_pocket_pivot", "PP")]
+         ("new_pocket_pivot", "PP"), ("new_reload", "RLD")]
 
 
 # ── indicators over a whole series ───────────────────────────────────────
@@ -90,6 +90,7 @@ def series(data, bench):
     cd["new_epr"] = W._epr(cd)
     cd["new_bull_flag"] = W._bf(cd)
     cd["new_pocket_pivot"] = W._pp(cd)
+    cd["new_reload"] = W._reload(cd)
     p25m = cd["SMA50_ATR_Multiple"].rolling(C.SWEETSPOT_LOOKBACK, min_periods=20).quantile(0.25)
     p25a = cd["ATR_PCT"].rolling(C.SWEETSPOT_LOOKBACK, min_periods=20).quantile(0.25)
     cd["sweet_spot"] = (cd["SMA50_ATR_Multiple"] <= p25m) & (cd["ATR_PCT"] <= p25a)
@@ -108,7 +109,7 @@ def _sig_strings(cd):
     today = {lbl: cd[col].fillna(False).astype(bool) for col, lbl in _SIGS}
     def join(d):
         out = pd.Series("", index=cd.index)
-        for lbl in ("LP", "EPR", "BF", "PP"):
+        for _, lbl in _SIGS:
             out = out.where(~d[lbl], out + np.where(out == "", "", "+") + lbl)
         return out.replace("", None)
     return join(recent), join(today)
