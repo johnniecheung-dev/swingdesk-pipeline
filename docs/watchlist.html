@@ -247,7 +247,7 @@ const SIG = {
   PP:  { name: 'Pocket Pivot',        v: '--s3', key: 'pp'  },
   RLD: { name: 'Reload',              v: '--s7', key: 'reload' },
 };
-const ORDER = ['LP', 'RLD', 'EPR', 'BF', 'PP'], MAIN = new Set(['LP', 'RLD']);   // MAIN = named on the chart
+const ORDER = ['LP', 'RLD', 'EPR', 'BF', 'PP'];
 // signals hidden on the chart, remembered in this browser
 let HIDE = new Set();
 try { HIDE = new Set(JSON.parse(localStorage.getItem('mbd-sig-hidden')) || []); } catch (e) {}
@@ -653,17 +653,18 @@ function renderStock() {
         for (const i of C.tx) if (i >= S && i < N)
           g += `<path d="M${X(i) - 4},${Y(C.l[i]) + 7} l8,8 m0,-8 l-8,8" stroke="var(--text-secondary)" stroke-width="1.8" fill="none"><title>EMA10 stop: sell at the next open</title></path>`;
       }
-      // LP and RLD by name, the others as a small triangle; names move up when they would overlap
+      // a triangle and name per signal, stacked; names move up when they would overlap
       const put = [];
       for (let i = S; i < N; i++) {
         let y0 = Y(C.h[i]) - 5;
         for (const lbl of ['EPR', 'BF', 'PP', 'LP', 'RLD']) {
           const s = SIG[lbl];
           if (HIDE.has(lbl) || !SETS[s.key].has(i)) continue;
-          if (!MAIN.has(lbl)) { g += `<path d="M${X(i)},${y0} l-3,-5 h6 z" fill="var(${s.v})"><title>${s.name}</title></path>`; y0 -= 7; continue; }
-          let ty = y0 - 8; const w = lbl.length * 7 + 3;
-          while (put.some(q => Math.abs(q.x - X(i)) < (q.w + w) / 2 && Math.abs(q.y - ty) < 11)) ty -= 3;
-          put.push({ x: X(i), y: ty, w });
+          // boxes [left, right, top, bottom] of the triangle and the name; both move up until they are clear of earlier ones
+          const w = lbl.length * 7 + 3, x = X(i), box = () => [[x - 4, x + 4, y0 - 6, y0], [x - w / 2, x + w / 2, y0 - 17, y0 - 7]];
+          while (box().some(a => put.some(q => a[0] < q[1] && a[1] > q[0] && a[2] < q[3] && a[3] > q[2]))) y0 -= 3;
+          put.push(...box());
+          const ty = y0 - 8;
           g += `<path d="M${X(i)},${y0} l-4,-6 h8 z" fill="var(${s.v})"/><text class="sig" x="${X(i)}" y="${ty}" text-anchor="middle" style="fill:var(${s.v})">${lbl}</text>`;
           y0 = ty - 11;
         }

@@ -685,7 +685,7 @@ against +3.7%, RLD +2.1% both; 165 of 2,352 sells changed. The 11-year Colab res
 A tie on return. The 2-stage stop has a real order at the broker. Hill at 4.0: 16.8% with `EMA_PCT`, 11.9% with 2-stage.
 
 Same day, page layout: the number boxes are gone (the numbers are in the chart's own lines), the signal tiles are one row
-of buttons, only LP and RLD are named on the chart (EPR, BF and PP are small triangles), and each pane folds by its
+of buttons, signal names on the chart move up instead of overlapping, and each pane folds by its
 title (RSI, SMA50/200 distance and RS rating start folded). Choices are kept in the browser.
 
 ### Also looked at: RS line cross
