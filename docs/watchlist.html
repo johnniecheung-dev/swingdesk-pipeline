@@ -528,19 +528,22 @@ const LEGEND = [
   ['ln dash', '--text-secondary', 'EMA10 stop for LP / RLD · ✕ sell next open · dotted = guide after any other mark'],
 ];
 
-// EMA10 stop: tstop = the line (empty without a trade), tx = days it says sell, tn = a signal on the last day; g, gx, gn = the same for the guide line
+// EMA10 stop: tstop = the line (empty without a trade), tx = days it says sell; g, gx = the same for the guide line
 function stopText(C, i) {
   if (C.tx.includes(i)) return px(C.tstop[i]) + ' ✕ sell next open';
   if (C.tstop[i] != null) return `${px(C.tstop[i])} (${sgn((C.tstop[i] / C.c[i] - 1) * 100)})`;
   if (C.gx?.includes(i)) return px(C.g[i]) + ' ✕ guide only';
   if (C.g?.[i] != null) return `${px(C.g[i])} (${sgn((C.g[i] / C.c[i] - 1) * 100)}) guide only`;
-  return (C.tn || C.gn) && i === C.d.length - 1 ? 'new, starts next day' : '—';
+  return '—';
 }
 // one piece per run, so the line never joins an exit to a lower restart
 function stopPath(C, S, N, X, Y, line = C.tstop, ex = C.tx) {
   let a = S, d = '';
   for (const e of ex) if (e >= S && e < N) { d += linePath(line, a, e + 1, X, Y); a = e + 1; }
-  return d + linePath(line, a, N, X, Y);
+  d += linePath(line, a, N, X, Y);
+  const l = N - 1;   // a signal on the last day has one point: draw a short dash
+  if (line[l] != null && (l === S || line[l - 1] == null || ex.includes(l - 1))) d += `M${X(l) - 5},${Y(line[l])}h11`;
+  return d;
 }
 
 let PY = null;   // price scale, for the cross cursor

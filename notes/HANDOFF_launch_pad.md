@@ -691,7 +691,7 @@ against +3.7%, RLD +2.1% both; 165 of 2,352 sells changed. The 11-year Colab res
 A tie on return. The 2-stage stop has a real order at the broker. Hill at 4.0: 16.8% with `EMA_PCT`, 11.9% with 2-stage.
 
 The chart also draws a **dotted guide line** (`guide_stop`): the same rule after any other mark (EPR, BF, PP, or an LP
-outside the rules), only while no LP or RLD line is running. **It is a guide, not a tested exit.** Clicking EMA10, EMA20,
+outside the rules), only while no LP or RLD line is running. Both lines show from the signal day itself, at 5% below that day's EMA10. **It is a guide, not a tested exit.** Clicking EMA10, EMA20,
 SMA50, SMA200 or EMA10 stop above the chart hides that line; the choice is kept in the browser.
 
 Same day, page layout: the number boxes are gone (the numbers are in the chart's own lines), the signal tiles are one row
