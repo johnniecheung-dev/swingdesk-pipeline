@@ -557,3 +557,68 @@ June 2020.
 
 - LP base: 9.67% with `EMA_PCT`, 9.99% with `STOP_EMA_2_STAGES`. SPY made about 13.1% on price.
 - Keep LP; BO is not added to the live page. Recommended to the owner: no more entry or exit tests on these years.
+
+## 31 Dec 2026: hill rule, a paper-trading candidate with `EMA_PCT`
+
+The owner's own idea, first drawn in Pine, then tested in Colab with Script 2B v2.11.0 (`SIGNAL_MODE = "HILL"`,
+owner's copy, not in this repo). It is **not** on the live page.
+
+### The rule
+
+"×ATR from EMA20" is (close − EMA20) ÷ ATR14; the same for SMA50. ATR14 is the simple 14-day average. The two
+"5-day lines" are the 5-day averages of those multiples.
+
+- The EMA20 5-day line made a top in the last 20 days, then dipped at least 0.5 below it.
+- Both 5-day lines have risen 2 days in a row, and both multiples are at or above their own 5-day line.
+- ×ATR from EMA20 is above 0 and at most 1.9. ×ATR from SMA50 is at least 0.1.
+- First day of a run only. RS ≥ 92, close > SMA50 and ≥ SMA200, ATR% 3–6.5, breadth ≥ 55%.
+- Skip if the next open is more than 5% below the signal day's open.
+- Earnings rule and the per-day and per-sector entry limits are the same as LP.
+
+### Full account, 2015–2026 (Script 3, realistic fills, 10 positions)
+
+| | CAGR | 2015–2020 / 2021–2026 | Max DD | Win rate / payoff |
+|---|---|---|---|---|
+| **Hill, `EMA_PCT` next open** | **14.81%** | 16.0% / 13.3% | −28.6% | 43.9% / 1.87× |
+| Hill, `STOP_EMA_2_STAGES` | 10.71% | 6.4% / 14.8% | −31.8% | 44.9% / – |
+| Hill, `ATR_TRAIL` (22 days, 3×ATR) | 9.21% | 9.9% / 8.5% | −30.5% | 38.8% / 2.00× |
+| LP, `EMA_PCT` next open | 9.67% | 12.3% / 6.6% | −30.4% | 43.0% / 1.71× |
+| LP, `STOP_EMA_2_STAGES` | 9.99% | 7.7% / 11.9% | −31.8% | 40.2% / 1.98× |
+| LP, `ATR_TRAIL` (22 days, 3×ATR) | 3.0% | – | – | – |
+
+- `STOP_EMA_2_STAGES` was run first and called a tie with LP, so `EMA_PCT` was a second try and `ATR_TRAIL` a third.
+- `ATR_TRAIL` needed CAGR above 14.8% and a drawdown smaller than 28.6%. It missed both.
+- All three hill drawdowns start on 30 June 2026. Similar stocks fell together, and the exit hardly mattered.
+
+### Luck checks on the trade logs (own simulation, within about 1.2 points of Script 3)
+
+The first two pass marks were set before the logs were seen: beat LP in at least 80% of runs, and still beat LP
+without the best trades. The shuffle was added afterwards. The LP `EMA_PCT` log here is the older one, sold at the
+close.
+
+| CAGR | Hill `EMA_PCT` | LP `EMA_PCT` | Hill 2-stage | LP 2-stage |
+|---|---|---|---|---|
+| Random 10% of trades left out (median of 600) | 13.2% | 9.9% | 9.5% | 10.1% |
+| Without its 10 best trades | 7.5% | 2.5% | 3.1% | 4.5% |
+| Same-day order shuffled (median of 600) | **11.7%** | 10.7% | 6.5% | **11.8%** |
+
+- Hill with `EMA_PCT` passed both marks: it beat LP in 92% of the left-out runs and stayed ahead without its best trades.
+- The shuffle says **about 12% a year is the realistic figure, not 14.8%.** That is level with LP and the 2-stage stop.
+- Per trade, hill is no better than LP (+2.0% against +2.3%, `EMA_PCT`).
+- Without 2020 and 2021 the hill account made 6.8% a year against LP's 8.8%.
+- Its worst 25 trades of the 2026 drawdown looked the same on the signal day as its big winners, so there is no
+  filter to add. Position size is the lever.
+
+### Also looked at: RS line cross
+
+RS line crossing its 21-day EMA near EMA20: a replay of about 2½ years gave +4.7% a trade with `EMA_PCT`, the same
+with or without the cross, and below LP's +5.4%. No Colab run; closed.
+
+### Decisions
+
+- Real money stays on LP with `STOP_EMA_2_STAGES`.
+- The hill rule with `EMA_PCT` is fixed as above and goes on paper only. Compare after 30 closed trades of each.
+- No more exit tests and no changes to the hill settings. The one exception is `STOP_EMA_PCT` (`EMA_PCT` plus the
+  5-day-low stop), to be run once only if the owner wants to trade hill with real money. Bar: CAGR at least 12%,
+  drawdown no deeper than −28.6%.
+- Offered, not agreed: a HILL mark on the watchlist chart to make paper tracking easier.
