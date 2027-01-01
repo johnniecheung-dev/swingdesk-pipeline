@@ -126,9 +126,14 @@ td.muted, .muted { color: var(--text-secondary); }
 .stock-head h2 { margin: 0; font-size: 24px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .stock-head h2 .px { font-size: 18px; font-weight: 600; }
 .stock-head h2 .chg { font-size: 14px; font-weight: 600; }
-.stock-head .co { font-size: 15px; font-weight: 600; margin-top: 2px; }
-.stock-head .co:empty { display: none; }
-.stock-head .desc { color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
+.co-line { display: flex; justify-content: space-between; align-items: baseline; gap: 2px 24px; flex-wrap: wrap; font-size: 15px; margin-top: 2px; }
+.co-line .co { font-weight: 600; }
+.co-line .co:empty { display: none; }
+.co-line .cls { margin-left: auto; text-align: right; color: var(--text-secondary); }
+.co-line .cls a { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--text-secondary); text-underline-offset: 3px; }
+.co-line .cls a:hover { text-decoration-color: currentColor; }
+@media (max-width: 640px) { .co-line .cls { margin-left: 0; text-align: left; } }
+.co-desc { color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
 .nav-btns { display: flex; gap: 6px; }
 .nav-btns button, .seg button { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
 .seg { display: inline-flex; }
@@ -222,7 +227,7 @@ td.muted, .muted { color: var(--text-secondary); }
 
     <section class="card chartcard" id="chartcard">
       <div class="stock-head">
-        <div><h2 id="sh"></h2><div class="co" id="sco"></div><div class="desc" id="sdesc"></div></div>
+        <h2 id="sh"></h2>
         <div class="nav-btns">
           <div class="seg" id="range" role="group" aria-label="Chart range">
             <button type="button" data-n="63">3M</button><button type="button" data-n="0" aria-pressed="true">6M</button><button type="button" data-n="252">1Y</button>
@@ -231,6 +236,8 @@ td.muted, .muted { color: var(--text-secondary); }
           <button type="button" id="next" title="Next (↓ or j)">Next ↓</button>
         </div>
       </div>
+      <div class="co-line"><span class="co" id="sco"></span><span class="cls" id="scls"></span></div>
+      <div class="co-desc" id="sdesc"></div>
       <div class="legend" id="legend"></div>
       <div id="panels"></div>
     </section>
@@ -577,8 +584,14 @@ function renderStock() {
   document.getElementById('sh').innerHTML =
     `${markBtns(SEL)}${esc(SEL)} <span class="px">${px(C.c[L])}</span><span class="chg" style="color:${chg >= 0 ? 'var(--text-primary)' : 'var(--text-secondary)'}">${chg >= 0 ? '▲' : '▼'} ${sgn(chg, 2)}</span> ${pills(r.today)}${pills(r.recent.filter(x => !r.today.includes(x)), true)}`;
   document.getElementById('sco').textContent = r.Company || '';
-  document.getElementById('sdesc').textContent =
-    [r.Sector, r.Industry, r.Specialty].filter(Boolean).join(' · ') + (r.MarketCap ? ` · Market cap ${money(r.MarketCap)}` : '') + (r.DollarVol ? ` · Avg $ volume ${money(r.DollarVol)}${isThin(r) ? ' (thin)' : ''}` : '') + (groupOf(r) ? ` · Group ${GLABEL(groupOf(r).score)[0]} (${groupOf(r).score} of 4)` : '') + (r.Earnings ? ` · Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}` : '');
+  const grp = groupOf(r);                              // null on past days and for groups the Sectors & Groups table leaves out
+  document.getElementById('scls').innerHTML = [r.Sector, r.Industry].filter(Boolean).map(esc)
+    .concat(grp ? `<a href="sectors.html#group=${encodeURIComponent(grp.name)}" title="Open this group on Sectors &amp; Groups">${esc(grp.name)}</a>` : r.Specialty ? esc(r.Specialty) : []).join(' · ');
+  document.getElementById('sdesc').textContent = [
+    r.MarketCap && `Market cap ${money(r.MarketCap)}`,
+    r.DollarVol && `Avg $ volume ${money(r.DollarVol)}${isThin(r) ? ' (thin)' : ''}`,
+    grp && `Group ${GLABEL(grp.score)[0]} (${grp.score} of 4)`,
+    r.Earnings && `Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}`].filter(Boolean).join(' · ');
 
   C.a20 ??= C.c.map((c, i) => c == null || C.e20[i] == null || !C.atrp[i] ? null : (c - C.e20[i]) / (C.atrp[i] * c / 100));
   const priceLegend = LEGEND.map(([c, v, l]) =>
