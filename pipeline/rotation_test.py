@@ -3,6 +3,7 @@
   python -m pipeline.rotation_test            Nothing is written anywhere.
   python -m pipeline.rotation_test drawdown   only ORIGINAL's max drawdown, stock by stock
   python -m pipeline.rotation_test top50      only ORIGINAL with 50 slots against 30 (see TOP 50 below)
+  python -m pipeline.rotation_test stuck      only KEEP with and without stuck stocks (see STUCK below)
 
 All rules and the pass bar were fixed BEFORE the first run (agreed with the owner 2026-12-25).
 
@@ -32,6 +33,10 @@ two sizes; it cannot turn the failed pass bar above into a pass.
 KEEP rows (information only): the same picks, but a stock that stays on the list is kept, not sold and bought
 back. All trades are at the first open of the month: sell what dropped off, buy what is new, bring every
 holding back to an equal slot. Costs are charged only on what is traded.
+
+STUCK (fixed 2027-01-01, before its first run): a stock under a takeover offer keeps a high RS but hardly moves. Stuck
+= the median of its last 10 daily moves, up or down, is under 0.5% on the rank day. Momentum 50 leaves these out if
+that costs KEEP no more than 1 point a year and its max drawdown gets no more than 2 points deeper, for 50 and for 30.
 """
 import sys
 
@@ -46,6 +51,8 @@ SECTOR_MAX, WEIGHT_CAP = 6, 2 / TOP_N
 EDGE_MIN, DD_FLOOR = 0.03, -0.35
 FIRST_YEAR, SPLIT_YEAR = 2015, 2021
 DD_GAIN_MIN, CAGR_LOSS_MAX = 0.05, 0.02     # top 50 against top 30
+STUCK_DAYS, STUCK_MOVE = 10, 0.005
+STUCK_CAGR_LOSS, STUCK_DD_LOSS = 0.01, 0.02
 HINDSIGHT = ["GME", "RGC"]
 OLD_NAMES = ["IAC", "GLPG"]
 GONE = ["TWTR", "ATVI", "SIVB", "FRC", "SGEN", "SPLK", "ZEN", "HZNP"]
@@ -80,6 +87,7 @@ def build(df):
     m["dv1"] = dv
     m["dv20"] = dv.rolling(20, min_periods=15).mean()
     m["vol60"] = m["close"].pct_change(fill_method=None).rolling(60, min_periods=40).std()
+    m["move"] = m["close"].pct_change(fill_method=None).abs().rolling(STUCK_DAYS, min_periods=8).median()
     return m
 
 
@@ -95,7 +103,8 @@ def candidates(m, r, a, sector, exclude, lookahead=False):
     """Liquid stocks with an RS rating at rank day r, best first."""
     d = pd.DataFrame({"rs": m["rs_rating"].iloc[r], "rs3": m["rs_rating_3m"].iloc[r],
                       "dv": m["dv1"].iloc[a] if lookahead else m["dv20"].iloc[r],
-                      "vol": m["vol60"].iloc[r], "close": m["close"].iloc[r], "volume": m["volume"].iloc[r]})
+                      "vol": m["vol60"].iloc[r], "close": m["close"].iloc[r], "volume": m["volume"].iloc[r],
+                      "move": m["move"].iloc[r]})
     d = d[~d.index.isin(exclude) & d["rs"].notna() & (d["dv"] >= LIQ_MIN)]
     d["sector"] = [sector.get(t) or "Unknown" for t in d.index]
     d["ticker"] = d.index
@@ -167,9 +176,13 @@ def keep_equity(m, plan, cost=COST, top_n=TOP_N):
     return pd.Series(eq).sort_index(), held
 
 
-def simulate_keep(m, sector, exclude, cost=COST, top_n=TOP_N):
+def not_stuck(d):
+    return d[~(d["move"] < STUCK_MOVE)]
+
+
+def simulate_keep(m, sector, exclude, cost=COST, top_n=TOP_N, keep=lambda d: d):
     """Daily equity of the KEEP version, and the number of new names per month."""
-    plan = [(r, a, b, weights(candidates(m, r, a, sector, exclude), "ORIGINAL", top_n).index)
+    plan = [(r, a, b, weights(keep(candidates(m, r, a, sector, exclude)), "ORIGINAL", top_n).index)
             for r, a, b in periods(m["close"].index)]
     eq, held = keep_equity(m, plan, cost, top_n)
     return eq, [h["new"] for h in held]
@@ -339,6 +352,34 @@ def top50_report(m, sector, base):
     return 0
 
 
+def stuck_report(m, sector, base):
+    cal, rep, rows, ok = m["close"].index, Report(), [], True
+    for n in (50, 30):
+        a, b = (simulate_keep(m, sector, base, top_n=n, keep=k)[0] for k in (lambda d: d, not_stuck))
+        ok &= cagr(b) >= cagr(a) - STUCK_CAGR_LOSS and drawdown(b)[0] >= drawdown(a)[0] - STUCK_DD_LOSS
+        rows += [row(f"Top {n} KEEP", a), row(f"Top {n} KEEP without stuck stocks", b)]
+    out, moves = [], []
+    for r, a, b in periods(cal):
+        d = candidates(m, r, a, sector, base)
+        d = d[d["rs"] >= RS_MIN].head(50)
+        moves += list(d["move"].dropna() * 100)
+        out += [{"picked": f"{cal[r]:%Y-%m-%d}", "ticker": t, "rank": list(d.index).index(t) + 1, "RS": d["rs"][t],
+                 "median move": f"{d['move'][t]:.2%}", "month after": pct(m["close"][t].iloc[r:b + 1].ffill().iloc[-1] / m["close"][t].iloc[r] - 1)}
+                for t in d.index if d["move"][t] < STUCK_MOVE]
+    rep.table(f"Leaving out stuck stocks (median of {STUCK_DAYS} daily moves under {STUCK_MOVE:.1%}): {'PASS' if ok else 'FAIL'}",
+              pd.DataFrame(rows), note="Rule and bar: STUCK at the top of pipeline/rotation_test.py, fixed before the run.")
+    q = np.quantile(moves, [.01, .02, .05, .1, .5])
+    rep.section("Median daily move of every top 50 pick", ["lowest 1%, 2%, 5%, 10% and the middle: " + ", ".join(f"{v:.2f}%" for v in q)])
+    rep.table(f"Stuck stocks in the top 50 ({len(out)})", pd.DataFrame(out[::-1]), max_rows=150)
+    r = len(cal) - 1
+    d = candidates(m, r, None, sector, base).head(60)
+    rep.table(f"Calmest of the 60 strongest on {cal[r]:%Y-%m-%d}", pd.DataFrame(
+        {"ticker": d.index, "RS": d["rs"].values, "median move": [f"{v:.2%}" for v in d["move"]], "v": d["move"].values})
+        .sort_values("v").drop(columns="v").head(10))
+    rep.write()
+    return 0
+
+
 def main(argv):
     from google.cloud import bigquery
     client = bigquery.Client(project=C.PROJECT)
@@ -356,6 +397,8 @@ def main(argv):
         return drawdown_report(m, sector, base)
     if argv and argv[0].strip() == "top50":
         return top50_report(m, sector, base)
+    if argv and argv[0].strip() == "stuck":
+        return stuck_report(m, sector, base)
 
     eqs, trades, held = {}, {}, {}
     for k in ["ORIGINAL", "SMOOTH", "EW"]:

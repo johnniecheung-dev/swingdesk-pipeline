@@ -131,4 +131,23 @@ for r, a, b in ps:
     hold = {t: slot * last_close[t].iloc[b] / m["open"][t].iloc[a] for t in pick}
     assert abs(e3[cal[b]] / (spare + sum(hold.values())) - 1) < 1e-9
 assert min(n3[1:]) > 0 and e3.notna().all()
+
+# stuck stocks: found only from the 10 days up to the rank day, skipped for the next in line
+ms = {k: v.copy() for k, v in m.items()}
+r, a, b = ps[5]
+top = list(R.weights(R.candidates(m, r, a, sector, base), "ORIGINAL", 30).index)
+t = top[3]
+c = ms["close"][t].copy()
+c.iloc[r - 12:] = c.iloc[r - 12] * 1.3 * (1 + 0.001 * (np.arange(len(c) - r + 12) % 2))        # jumps, then sits still
+ms["close"][t] = c
+ms = R.build(pd.concat([df[df.ticker != t], df[df.ticker == t].assign(close=c.reindex(pd.to_datetime(df[df.ticker == t].date)).values)]))
+d0 = R.candidates(ms, r, a, sector, base); d1 = R.not_stuck(d0)
+assert t in d0.index and d0["move"][t] < R.STUCK_MOVE and list(d0.index.difference(d1.index)) == [t]
+assert list(R.weights(d1, "ORIGINAL", 30).index) == [x for x in R.weights(d0, "ORIGINAL", 31).index if x != t]
+assert R.simulate_keep(ms, sector, base, keep=R.not_stuck)[0].iloc[-1] != R.simulate_keep(ms, sector, base)[0].iloc[-1]
+late = {k: v.copy() for k, v in ms.items()}
+for v in late.values():
+    v.iloc[a:] *= 3
+assert R.not_stuck(R.candidates(late, r, a, sector, base)).equals(d1)
+assert R.main(["stuck"]) == 0
 print("ROTATION CHECKS PASSED")
