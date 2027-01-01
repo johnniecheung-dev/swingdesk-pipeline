@@ -712,10 +712,10 @@ with or without the cross, and below LP's +5.4%. No Colab run; closed.
   drawdown no deeper than −28.6%.
 - The RLD mark is there to make paper tracking easier. It is not a reason to trade it with real money.
 
-## 1 Jan 2027: biotech, PP, EPR and ATR × SMA50 tests; new versions of the Colab scripts
+## 1 Jan 2027: biotech, PP, EPR, BO and RLD limit tests; new versions of the Colab scripts
 
 All are single Colab runs, 2015 to 31 Dec 2026: `EMA_PCT` at the next open, ATR% 4.0–6.5, gap skip off, breadth ≥ 55%,
-10 positions. None was shuffled. SPY: about 13.1% a year on price, max drawdown −33.7%.
+10 positions. Shuffled ("typical") results are given where they were run. SPY: about 13.1% a year on price, max drawdown −33.7%.
 
 ### Biotech stays excluded
 
@@ -733,19 +733,39 @@ All are single Colab runs, 2015 to 31 Dec 2026: `EMA_PCT` at the next open, ATR%
 - **Known mismatch, not fixed:** the live page does not exclude biotech (`SECTOR_EXCLUSION` is blank), so it can show LP
   and RLD marks on stocks the backtest never buys. Offered to the owner: remove those marks, keep the stocks listed.
 
-### PP failed, EPR passed but is not traded
+### PP and BO failed, EPR passed but is not traded
 
-Bar for both, set before the runs: CAGR at least 12%, max drawdown no deeper than −32%.
+Bar for all three, set before the runs: CAGR at least 12%, max drawdown no deeper than −32%.
 
 | Signal | CAGR | Max DD | 2015–2020 / 2021–2026 | 2022–2026 | Average positions |
 |---|---|---|---|---|---|
 | PP | 2.70% | −32.4% | 5.0% / 0.3% | 3.1% | 3.1 |
+| BO | 9.13% | −27.6% | 11.6% / 6.6% | 7.2% | 6.3 |
 | **EPR** | **13.10%** | −29.7% | 7.3% / 18.8% | 11.0% | 5.6 |
 | Hill, for comparison | 19.33% | −27.6% | 23.5% / 15.3% | 7.6% | |
 
 - **PP:** dropped. 2020 (+30%) made nearly all of its gain. Do not tune its settings: only 473 trades.
 - **EPR:** about level with LP and with SPY. 2021 (+67%) did much of it; the other 11 years made about 9% a year.
-- Not run: shuffle checks for EPR, and Hill and EPR together in one account. Both need the owner's Excel files.
+- **BO:** dropped. 2020 (+60%) carried it; the other 11 years made about 5% a year. Raising the ATR% minimum from 3.5 to
+  4.0 did not help it (10.86% before), a small warning that 4.0 is not a general improvement.
+- Five entry signals have now been tried with this exit. Do not add more: one will look good by luck.
+
+### RLD and EPR in one account: failed, RLD alone is better
+
+Own simulator on the two logs, same-day order shuffled 400 times. It understates drawdowns (RLD −16% here, −27.6% in
+Script 3), so compare rows only with each other. One position per stock, 5 new trades a day. Bar, set before the run:
+at least 1 point a year above RLD alone, drawdown no more than 2 points deeper.
+
+| Account | Typical CAGR (5–95%) | Typical max DD | 2022–2026 |
+|---|---|---|---|
+| **RLD alone** | **16.3%** (13.7–18.4%) | −16% | 8.9% |
+| RLD first, EPR fills empty slots | 15.3% (13.3–17.5%) | −21% | 11.9% |
+| Both mixed equally | 14.1% (11.2–17.1%) | −22% | 9.8% |
+| EPR alone | 12.8% (11.3–14.2%) | −23% | 11.6% |
+
+- Average positions only rose from 5.9 to 6.6, because both fire on the same days. Monthly returns correlate 0.78.
+- EPR's 13.1% was not a lucky order, but only 38% of its shuffles beat SPY's 13.1%.
+- RLD without its 10 best trades: 10.4%.
 
 ### Maximum ATR × SMA50 of 2.0 for RLD: failed, stays at 5
 
@@ -753,13 +773,29 @@ Asked after QLYS looked too extended. 7.92% a year, max drawdown −30.5%, 751 t
 Shuffled: no maximum 16.6%, 4.0 13.3%, 3.0 13.3%, 2.5 14.6%, 2.0 8.1%. Removing the same number of trades at random also
 gave 8.1%, so the limit only removes trades; it does not pick out bad ones. A trade: up to 2.0 +2.2%, above 2.0 +2.7%.
 
+### Maximum ATR × EMA20 of 2.5 for RLD: failed, stays at 1.9
+
+Asked because 1.5–1.9 was the best band in the 1.9 log (+5.3% a trade, against +1.0% to +2.4% below it). Bar: typical CAGR
+at least 17.3%, drawdown no deeper than about −30%.
+
+| Maximum | Script 3 | Max DD | Typical (600 shuffles) | Without 10 best |
+|---|---|---|---|---|
+| **1.9** | 19.33% | −27.6% | **16.2%** | 10.4% |
+| 2.5 | 17.29% | −26.6% | 12.6% | 8.4% |
+
+- On the 2.5 log our simulator is 2.4 points a year below Script 3, more than usual. Adding that back still fails.
+- A trade, in the 2.5 log: up to 1.9 +2.7% (1,390), 1.9–2.2 +1.1% (204), 2.2–2.5 −0.3% (140). The drop just above 1.9
+  suggests the good 1.5–1.9 band was partly luck, so do not use it to rank signals.
+- By ATR × SMA50 and ATR% at the signal, 2021–2026 averages are close in every band (+0.6% to +1.7%). No change.
+- **RLD's limits are settled. No more tuning.**
+
 **Repeat RLDs** (3-year replay, a trade): first +2.4% (1,062), repeat within 10 days +1.0% (322), within 5 days +2.0%
 (193). Too close to call; no rule added.
 
 ### Colab scripts now in use (not in this repo)
 
-- **Script 2B v3.1.0:** `SIGNAL_MODE` is `"HILL"`, `"LP"` or `"EPR"`. It replaces Script 2C and all older 2B versions.
-  46 settings instead of 72. Removed: PP, the QQQ, month and ADR filters, hard stop, profit cap, `EMA_ONLY` and
+- **Script 2B v3.2.0:** `SIGNAL_MODE` is `"HILL"`, `"LP"`, `"EPR"` or `"BO"`. It replaces Scripts 2C, 2D and all older 2B versions.
+  BO and EPR trades matched the old 2D and 2C exactly. Removed: PP, the QQQ, month and ADR filters, hard stop, profit cap, `EMA_ONLY` and
   `ATR_TRAIL`. Trades matched v2.12.0 exactly in nine setups here, and v3.0.0 gave the owner 19.3% again in Colab.
 - **Script 3 v2.0.0:** reads the new files and prints the settings of the run above its results.
 - **One Excel file per run**, such as `HILL_EMApct_2027-01-01_2045.xlsx`: Settings (changes from normal in yellow), Trades,
