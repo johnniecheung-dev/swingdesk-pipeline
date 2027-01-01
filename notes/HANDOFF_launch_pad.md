@@ -711,3 +711,56 @@ with or without the cross, and below LP's +5.4%. No Colab run; closed.
   5-day-low stop), to be run once only if the owner wants to trade hill with real money. Bar: CAGR at least 12%,
   drawdown no deeper than −28.6%.
 - The RLD mark is there to make paper tracking easier. It is not a reason to trade it with real money.
+
+## 1 Jan 2027: biotech, PP, EPR and ATR × SMA50 tests; new versions of the Colab scripts
+
+All are single Colab runs, 2015 to 31 Dec 2026: `EMA_PCT` at the next open, ATR% 4.0–6.5, gap skip off, breadth ≥ 55%,
+10 positions. None was shuffled. SPY: about 13.1% a year on price, max drawdown −33.7%.
+
+### Biotech stays excluded
+
+| Signal | Without biotech | With biotech |
+|---|---|---|
+| Hill (RLD) | 19.33%, max DD −27.6% | 13.37%, max DD −33.4% |
+| LP | 12.64%, max DD −30.9% | 6.64%, max DD −40.2% |
+| EPR | 13.10%, max DD −29.7% | 12.27%, max DD −32.1% |
+
+- Rule set before the LP and Hill runs: allow biotech only if both were clearly better. Both were clearly worse.
+- Part of the gap is the order of trades: Hill's typical result without biotech is about 16.5%, not 19.33%. But all three
+  fell, and Hill and LP with biotech are below their shuffled ranges without it (Hill 14–18.5%, LP 10–13%).
+- The reason is clear too: trial results can move a stock a long way overnight, and a stop cannot prevent that.
+- Do not test other industries one by one. With enough tries, one will look good by luck.
+- **Known mismatch, not fixed:** the live page does not exclude biotech (`SECTOR_EXCLUSION` is blank), so it can show LP
+  and RLD marks on stocks the backtest never buys. Offered to the owner: remove those marks, keep the stocks listed.
+
+### PP failed, EPR passed but is not traded
+
+Bar for both, set before the runs: CAGR at least 12%, max drawdown no deeper than −32%.
+
+| Signal | CAGR | Max DD | 2015–2020 / 2021–2026 | 2022–2026 | Average positions |
+|---|---|---|---|---|---|
+| PP | 2.70% | −32.4% | 5.0% / 0.3% | 3.1% | 3.1 |
+| **EPR** | **13.10%** | −29.7% | 7.3% / 18.8% | 11.0% | 5.6 |
+| Hill, for comparison | 19.33% | −27.6% | 23.5% / 15.3% | 7.6% | |
+
+- **PP:** dropped. 2020 (+30%) made nearly all of its gain. Do not tune its settings: only 473 trades.
+- **EPR:** about level with LP and with SPY. 2021 (+67%) did much of it; the other 11 years made about 9% a year.
+- Not run: shuffle checks for EPR, and Hill and EPR together in one account. Both need the owner's Excel files.
+
+### Maximum ATR × SMA50 of 2.0 for RLD: failed, stays at 5
+
+Asked after QLYS looked too extended. 7.92% a year, max drawdown −30.5%, 751 trades, against 19.33% and −27.6%.
+Shuffled: no maximum 16.6%, 4.0 13.3%, 3.0 13.3%, 2.5 14.6%, 2.0 8.1%. Removing the same number of trades at random also
+gave 8.1%, so the limit only removes trades; it does not pick out bad ones. A trade: up to 2.0 +2.2%, above 2.0 +2.7%.
+
+**Repeat RLDs** (3-year replay, a trade): first +2.4% (1,062), repeat within 10 days +1.0% (322), within 5 days +2.0%
+(193). Too close to call; no rule added.
+
+### Colab scripts now in use (not in this repo)
+
+- **Script 2B v3.1.0:** `SIGNAL_MODE` is `"HILL"`, `"LP"` or `"EPR"`. It replaces Script 2C and all older 2B versions.
+  46 settings instead of 72. Removed: PP, the QQQ, month and ADR filters, hard stop, profit cap, `EMA_ONLY` and
+  `ATR_TRAIL`. Trades matched v2.12.0 exactly in nine setups here, and v3.0.0 gave the owner 19.3% again in Colab.
+- **Script 3 v2.0.0:** reads the new files and prints the settings of the run above its results.
+- **One Excel file per run**, such as `HILL_EMApct_2027-01-01_2045.xlsx`: Settings (changes from normal in yellow), Trades,
+  Results. Colab deletes it when the session ends, so it must be downloaded.
