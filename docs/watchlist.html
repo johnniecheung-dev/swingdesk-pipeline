@@ -124,16 +124,20 @@ td.muted, .muted { color: var(--text-secondary); }
 .chartcard { padding: 14px 16px 10px; }
 .stock-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
 .stock-head h2 { margin: 0; font-size: 24px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.stock-head h2 .px { font-size: 18px; font-weight: 600; }
+.stock-head h2 .px { font-size: 20px; font-weight: 600; }
 .stock-head h2 .chg { font-size: 14px; font-weight: 600; }
-.co-line { display: flex; justify-content: space-between; align-items: baseline; gap: 2px 24px; flex-wrap: wrap; font-size: 15px; margin-top: 2px; }
+.co-line { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 24px; flex-wrap: wrap; font-size: 14px; margin-top: 4px; }
 .co-line .co { font-weight: 600; }
 .co-line .co:empty { display: none; }
-.co-line .cls { margin-left: auto; text-align: right; color: var(--text-secondary); }
-.co-line .cls a { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--text-secondary); text-underline-offset: 3px; }
-.co-line .cls a:hover { text-decoration-color: currentColor; }
-@media (max-width: 640px) { .co-line .cls { margin-left: 0; text-align: left; } }
-.co-desc { color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
+.co-line .cls { margin-left: auto; color: var(--text-secondary); }
+.co-line .cls a { color: var(--text-primary); text-decoration: none; }
+.co-line .cls a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.co-line .cls .sep { opacity: .55; margin: 0 5px; }
+.co-desc span { white-space: nowrap; }
+.co-desc i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 2px 0 3px; }
+@media (max-width: 640px) { .co-line .cls { margin-left: 0; } }
+.co-desc { display: flex; flex-wrap: wrap; gap: 2px 18px; color: var(--text-secondary); font-size: 12.5px; margin: 6px 0 0; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.co-desc b { color: var(--text-primary); font-weight: 600; margin-left: 3px; }
 .nav-btns { display: flex; gap: 6px; }
 .nav-btns button, .seg button { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
 .seg { display: inline-flex; }
@@ -238,7 +242,6 @@ td.muted, .muted { color: var(--text-secondary); }
       </div>
       <div class="co-line"><span class="co" id="sco"></span><span class="cls" id="scls"></span></div>
       <div class="co-desc" id="sdesc"></div>
-      <div class="legend" id="legend"></div>
       <div id="panels"></div>
     </section>
   </div>
@@ -585,13 +588,14 @@ function renderStock() {
     `${markBtns(SEL)}${esc(SEL)} <span class="px">${px(C.c[L])}</span><span class="chg" style="color:${chg >= 0 ? 'var(--text-primary)' : 'var(--text-secondary)'}">${chg >= 0 ? '▲' : '▼'} ${sgn(chg, 2)}</span> ${pills(r.today)}${pills(r.recent.filter(x => !r.today.includes(x)), true)}`;
   document.getElementById('sco').textContent = r.Company || '';
   const grp = groupOf(r);                              // null on past days and for groups the Sectors & Groups table leaves out
+  const gl = grp && GLABEL(grp.score);
   document.getElementById('scls').innerHTML = [r.Sector, r.Industry].filter(Boolean).map(esc)
-    .concat(grp ? `<a href="sectors.html#group=${encodeURIComponent(grp.name)}" title="Open this group on Sectors &amp; Groups">${esc(grp.name)}</a>` : r.Specialty ? esc(r.Specialty) : []).join(' · ');
-  document.getElementById('sdesc').textContent = [
-    r.MarketCap && `Market cap ${money(r.MarketCap)}`,
-    r.DollarVol && `Avg $ volume ${money(r.DollarVol)}${isThin(r) ? ' (thin)' : ''}`,
-    grp && `Group ${GLABEL(grp.score)[0]} (${grp.score} of 4)`,
-    r.Earnings && `Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}`].filter(Boolean).join(' · ');
+    .concat(grp ? `<a href="sectors.html#group=${encodeURIComponent(grp.name)}" title="Passes ${grp.score} of 4 group checks. Open this group on Sectors &amp; Groups">${esc(grp.name)}</a>` : r.Specialty ? esc(r.Specialty) : []).join('<span class="sep">›</span>');
+  document.getElementById('sdesc').innerHTML = [
+    r.MarketCap && ['Market cap', money(r.MarketCap)],
+    r.DollarVol && ['Avg $ volume', money(r.DollarVol) + (isThin(r) ? ' (thin)' : '')],
+    gl && ['Group', `${gl[0]} · ${grp.score} of 4`, gl[1]],
+    r.Earnings && ['Earnings', fmtDate(r.Earnings) + (r.eDays != null ? ` · ${r.eDays} days` : '')]].filter(Boolean).map(([l, v, c]) => `<span>${l} ${c ? `<i style="background:var(${c})"></i>` : ''}<b>${esc(v)}</b></span>`).join('');
 
   C.a20 ??= C.c.map((c, i) => c == null || C.e20[i] == null || !C.atrp[i] ? null : (c - C.e20[i]) / (C.atrp[i] * c / 100));
   const priceLegend = LEGEND.map(([c, v, l]) =>
