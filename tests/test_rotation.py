@@ -153,4 +153,8 @@ for v in late.values():
     v.iloc[a:] *= 3
 assert R.not_stuck(R.candidates(late, r, a, sector, base)).equals(d1)
 assert R.main(["stuck"]) == 0
+# leader drawdown: fall from the 63-day peak, known at that day's close, old peaks forgotten
+e = pd.Series([1.0, 2.0, 1.8, 1.79, 1.81] + [1.5] * 70); lo = R.below_peak(e)
+assert list(lo[:5].round(4)) == [0, 0, -0.1, -0.105, -0.095] and lo.iloc[-1] == 0 and R.below_peak(e[:4]).equals(lo[:4])
+assert R.main(["leaders"]) == 0
 print("ROTATION CHECKS PASSED")

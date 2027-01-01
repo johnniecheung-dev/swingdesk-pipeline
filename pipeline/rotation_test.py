@@ -382,6 +382,31 @@ def stuck_report(m, sector, base):
     return 0
 
 
+# Leader drawdown: plan and pass marks in notes/TEST_leader_drawdown.md, fixed before the run
+PEAK_DAYS, PEAK_FALL = 63, 0.10
+
+
+def below_peak(eq):
+    """Fall from the highest close of the last PEAK_DAYS days, that day included (0 = at the peak)."""
+    return eq / eq.rolling(PEAK_DAYS, min_periods=1).max() - 1
+
+
+def leaders_report(m, sector, base):
+    eq = simulate_keep(m, sector, base, top_n=50, keep=not_stuck)[0]
+    low = below_peak(eq)
+    print("LEADERS_CSV_BEGIN\ndate,top50,below")
+    for d in eq.index:
+        print(f"{d:%Y-%m-%d},{eq[d]:.5f},{low[d]:.5f}")
+    print("LEADERS_CSV_END")
+    on = low <= -PEAK_FALL
+    rep = Report()
+    rep.table(f"Days the top 50 was {PEAK_FALL:.0%} or more below its {PEAK_DAYS}-day peak", pd.DataFrame(
+        [{"year": y, "days": int(g.sum()), "of": len(g), "separate periods": int((g & ~on.shift(1, fill_value=False)[g.index]).sum())}
+         for y, g in on.groupby(on.index.year)]), max_rows=30)
+    rep.write()
+    return 0
+
+
 def main(argv):
     from google.cloud import bigquery
     client = bigquery.Client(project=C.PROJECT)
@@ -401,6 +426,8 @@ def main(argv):
         return top50_report(m, sector, base)
     if argv and argv[0].strip() == "stuck":
         return stuck_report(m, sector, base)
+    if argv and argv[0].strip() == "leaders":
+        return leaders_report(m, sector, base)
 
     eqs, trades, held = {}, {}, {}
     for k in ["ORIGINAL", "SMOOTH", "EW"]:
