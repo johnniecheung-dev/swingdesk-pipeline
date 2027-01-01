@@ -142,8 +142,11 @@ c.iloc[r - 12:] = c.iloc[r - 12] * 1.3 * (1 + 0.001 * (np.arange(len(c) - r + 12
 ms["close"][t] = c
 ms = R.build(pd.concat([df[df.ticker != t], df[df.ticker == t].assign(close=c.reindex(pd.to_datetime(df[df.ticker == t].date)).values)]))
 d0 = R.candidates(ms, r, a, sector, base); d1 = R.not_stuck(d0)
-assert t in d0.index and d0["move"][t] < R.STUCK_MOVE and list(d0.index.difference(d1.index)) == [t]
-assert list(R.weights(d1, "ORIGINAL", 30).index) == [x for x in R.weights(d0, "ORIGINAL", 31).index if x != t]
+gone = [x for x in d0.index if x not in d1.index]                    # some made-up stocks are naturally this calm
+by_hand = lambda x: ms["close"][x].iloc[r - 10:r + 1].pct_change().abs().dropna().median()
+assert t in gone and len(gone) < len(d0) / 2 and abs(d0["move"][t] - by_hand(t)) < 1e-12
+assert all(by_hand(x) < R.STUCK_MOVE for x in gone) and all(by_hand(x) >= R.STUCK_MOVE for x in d1.index)
+assert list(R.weights(d1, "ORIGINAL", 30).index) == [x for x in d0.index if x not in gone and d0.rs[x] >= R.RS_MIN][:30]
 assert R.simulate_keep(ms, sector, base, keep=R.not_stuck)[0].iloc[-1] != R.simulate_keep(ms, sector, base)[0].iloc[-1]
 late = {k: v.copy() for k, v in ms.items()}
 for v in late.values():
