@@ -130,9 +130,8 @@ td.muted, .muted { color: var(--text-secondary); }
 .co-line .co { font-weight: 600; }
 .co-line .co:empty { display: none; }
 .co-line .cls { margin-left: auto; color: var(--text-secondary); }
-.co-line .cls a { color: var(--text-primary); text-decoration: none; }
+.co-line .cls a { color: color-mix(in srgb, var(--s1) 82%, var(--text-primary)); text-decoration: none; white-space: nowrap; }
 .co-line .cls a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.co-line .cls .sep { opacity: .55; margin: 0 5px; }
 .co-desc span { white-space: nowrap; }
 .co-desc i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 2px 0 3px; }
 @media (max-width: 640px) { .co-line .cls { margin-left: 0; } }
@@ -392,11 +391,11 @@ const COLS = [
   { k: '_today', l: 'Today', f: r => pills(r.today), c: 'l', sv: r => r.today.length * 10 + r.recent.length },
   { k: '_recent', l: 'Last 5d', f: r => pills(r.recent.filter(x => !r.today.includes(x)), true), c: 'l c-recent', sv: r => r.recent.length },
   { k: 'RS', l: 'RS', f: r => f1(r.RS).replace('.0', '') },
-  { k: '_group', l: 'Group', f: groupCell, c: 'l', sv: r => groupOf(r)?.score ?? -1, t: 'Strength of the stock\'s group, from the Sectors & Groups page', show: () => ROWS.some(groupOf) },
+  { k: '_group', l: 'Group', f: groupCell, c: 'l', sv: r => groupOf(r)?.score ?? -1, t: 'How strong the group is, not the stock itself: Leading passes all 4 checks, Mixed 2 or 3, Lagging 0 or 1', show: () => ROWS.some(groupOf) },
   { k: 'DollarVol', l: 'Avg $ vol', f: r => r.DollarVol == null ? '<span class="muted">—</span>' : isThin(r) ? `<span class="thin" title="Under ${money(WL.criteria.dvolCaution)} a day: check the spread and size carefully">${money(r.DollarVol)}</span>` : money(r.DollarVol), t: `Average dollar volume a day, last ${WL.criteria.dvolDays} trading days`, show: () => ROWS.some(r => r.DollarVol != null) },
   { k: 'eDays', l: 'Earn.', f: r => r.Earnings ? `<span class="${r.eDays != null && r.eDays <= 7 ? 'soon' : ''}">${new Date(r.Earnings + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>` : '<span class="muted">—</span>', sv: r => r.eDays ?? 9999, t: 'Next earnings date' },
   { k: 'MarketCap', l: 'Mkt cap', f: r => !r.MarketCap ? '<span class="muted">—</span>' : r.MarketCapDate && r.MarketCapDate !== r.Date ? `<span class="muted" title="Last known, from ${esc(fmtDate(r.MarketCapDate))}">${money(r.MarketCap)}*</span>` : money(r.MarketCap), c: 'c-cap', t: 'Market cap on that day (* = last known)', show: () => ROWS.some(r => r.MarketCap) },
-  { k: 'Industry', l: 'Industry', f: r => esc(r.Industry), c: 'l muted c-ind' },
+  { k: 'Specialty', l: 'Group name', f: r => esc(r.Specialty || '—'), sv: r => r.Specialty || '', c: 'l muted c-ind', t: 'The group this stock belongs to' },
 ];
 let sort = { k: '_today', dir: -1 };
 let VIEW = [];
@@ -475,7 +474,7 @@ function renderList() {
   if (!HIST) gone.forEach(loadWhy);
   t.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.k;
-    sort = sort.k === k ? { k, dir: -sort.dir } : { k, dir: ['Ticker', 'Industry', 'eDays'].includes(k) ? 1 : -1 };
+    sort = sort.k === k ? { k, dir: -sort.dir } : { k, dir: ['Ticker', 'Specialty', 'eDays'].includes(k) ? 1 : -1 };
     renderList();
   }));
   t.querySelectorAll('tbody tr[data-t]').forEach(tr => tr.addEventListener('click', () => select(tr.dataset.t)));
@@ -597,7 +596,7 @@ function renderStock() {
   const grp = groupOf(r);                              // null on past days and for groups the Sectors & Groups table leaves out
   const gl = grp && GLABEL(grp.score);
   document.getElementById('scls').innerHTML = [r.Sector, r.Industry].filter(Boolean).map(esc)
-    .concat(grp ? `<a href="sectors.html#group=${encodeURIComponent(grp.name)}" title="Passes ${grp.score} of 4 group checks. Open this group on Sectors &amp; Groups">${esc(grp.name)}</a>` : r.Specialty ? esc(r.Specialty) : []).join('<span class="sep">›</span>');
+    .concat(grp ? `<a href="sectors.html#group=${encodeURIComponent(grp.name)}" title="Passes ${grp.score} of 4 group checks. Open this group on Sectors &amp; Groups">${esc(grp.name)} <span aria-hidden="true">→</span></a>` : r.Specialty ? esc(r.Specialty) : []).join(' · ');
   document.getElementById('sdesc').innerHTML = [
     r.MarketCap && ['Market cap', money(r.MarketCap)],
     r.DollarVol && ['Avg $ volume', money(r.DollarVol) + (isThin(r) ? ' (thin)' : '')],
