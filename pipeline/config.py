@@ -154,3 +154,6 @@ STOP_GAP_SKIP_PCT   = 5.0    # no trade if the next open is more than this % bel
 GROUP_MIN_STOCKS   = 8     # smaller groups are left out: one stock would swing the result
 GROUP_PASS_PCT     = 60    # a share at or above this % passes
 GROUP_COMPARE_DAYS = 10    # trading days back for the arrow and the earlier label
+
+# ── Momentum 50 (page Momentum 50; rules are in pipeline/momentum.py and rotation_test.py) ──
+M50_FIRST_PICK_DAY = "2026-12-31"   # the first list: held from the first trading day of January 2027

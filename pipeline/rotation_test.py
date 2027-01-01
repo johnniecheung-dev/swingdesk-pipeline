@@ -51,13 +51,18 @@ OLD_NAMES = ["IAC", "GLPG"]
 GONE = ["TWTR", "ATVI", "SIVB", "FRC", "SGEN", "SPLK", "ZEN", "HZNP"]
 FIELDS = ["open", "close", "volume", "rs_rating", "rs_rating_3m"]
 
-SQL = f"""
+
+def sql(since, until=None):
+    return f"""
 SELECT ticker, date, ANY_VALUE(open) AS open, ANY_VALUE(close) AS close, ANY_VALUE(volume) AS volume,
        ANY_VALUE(rs_rating) AS rs_rating, ANY_VALUE(rs_rating_3m) AS rs_rating_3m
 FROM `{C.PRICE_TABLE}`
-WHERE date >= DATE '{FIRST_YEAR - 1}-08-01' AND close > 0
+WHERE date >= DATE '{since}'{f" AND date <= DATE '{until}'" if until else ""} AND close > 0
 GROUP BY ticker, date
 """
+
+
+SQL = sql(f"{FIRST_YEAR - 1}-08-01")
 PROFILE_SQL = f"SELECT ticker, ANY_VALUE(sector) AS sector FROM `{C.PROFILE_TABLE}` GROUP BY ticker"
 
 
@@ -137,14 +142,13 @@ def simulate(m, sector, kind, exclude, cost=COST, lookahead=False, top_n=TOP_N):
     return pd.Series(eq).sort_index(), pd.concat(trades, ignore_index=True), held
 
 
-def simulate_keep(m, sector, exclude, cost=COST, top_n=TOP_N):
-    """Daily equity of the KEEP version, and the number of new names per month."""
+def keep_equity(m, plan, cost=COST, top_n=TOP_N):
+    """Daily equity (starts at 1) of a list that changes now and then, and what was held after each change.
+    plan: (rank day, first day, last day, names) per list, days as positions in the calendar. Also used by momentum.py."""
     cal, close = m["close"].index, m["close"].ffill()
-    ps = periods(cal)
-    eq, new = {cal[ps[0][0]]: 1.0}, []
+    eq, held = {cal[plan[0][0]]: 1.0}, []
     cash, shares = 1.0, pd.Series(dtype=float)
-    for r, a, b in ps:
-        names = weights(candidates(m, r, a, sector, exclude), "ORIGINAL", top_n).index
+    for r, a, b, names in plan:
         names = names[m["open"].iloc[a].reindex(names).notna()]      # no bar on the buy day: slot stays in cash
         both = shares.index.union(names)
         price = m["open"].iloc[a].reindex(both).fillna(close.iloc[r].reindex(both))   # stopped: last close
@@ -155,11 +159,25 @@ def simulate_keep(m, sector, exclude, cost=COST, top_n=TOP_N):
         fee = cost * (target - cur).abs().sum()
         target[names] = (total - fee) / top_n
         cash = total - fee - target.sum()
-        new.append(len(names.difference(shares.index)))
+        new = len(names.difference(shares.index))
         shares = (target / price)[names]
         day = cash + (close.iloc[a:b + 1][names] * shares).sum(axis=1)
         eq.update(day.to_dict())
-    return pd.Series(eq).sort_index(), new
+        held.append({"new": new, "share": close.iloc[b][names] * shares / day.iloc[-1]})   # of the account, at the last close
+    return pd.Series(eq).sort_index(), held
+
+
+def simulate_keep(m, sector, exclude, cost=COST, top_n=TOP_N):
+    """Daily equity of the KEEP version, and the number of new names per month."""
+    plan = [(r, a, b, weights(candidates(m, r, a, sector, exclude), "ORIGINAL", top_n).index)
+            for r, a, b in periods(m["close"].index)]
+    eq, held = keep_equity(m, plan, cost, top_n)
+    return eq, [h["new"] for h in held]
+
+
+def not_stocks(tickers, sector):
+    """Left out of the ranking: index tickers, old names, GME and RGC."""
+    return ({t for t in tickers if sector.get(t) == "Index"} | set(C.BREADTH_EXCLUDE) | set(OLD_NAMES) | set(HINDSIGHT))
 
 
 def random_ties(m, sector, exclude, runs=200, seed=1):
@@ -332,7 +350,7 @@ def main(argv):
     cal = m["close"].index
     ps = periods(cal)
     index_like = [t for t in m["close"].columns if sector.get(t) == "Index"] + list(C.BREADTH_EXCLUDE)
-    base = set(index_like) | set(OLD_NAMES) | set(HINDSIGHT)
+    base = not_stocks(m["close"].columns, sector)
 
     if argv and argv[0].strip() == "drawdown":
         return drawdown_report(m, sector, base)

@@ -20,6 +20,7 @@ SITE_DIR = "docs"
 WORKERS = 16
 TRIES = 3
 GROUPS = "history/groups.json"
+MOMENTUM = "history/momentum.json"
 MAX_MISSING_CHARTS = 0.05   # a few past tickers have no chart; more than this means the copy is not complete
 
 
@@ -70,9 +71,10 @@ def collect(base, pause=2):
         raise RuntimeError(f"live files are from different days: breadth {breadth_day}, watchlist {wl_day}, "
                            f"history {dates['live']}, sectors {trend_day}")
 
-    groups = fetch(base, GROUPS, stamp, pause)              # optional: a nightly run may have left it out
-    if groups is not None and json.loads(groups)["asof"] == breadth_day:
-        files[GROUPS] = groups
+    for name in (GROUPS, MOMENTUM):                         # optional: a nightly run may have left them out
+        text = fetch(base, name, stamp, pause)
+        if text is not None and json.loads(text)["asof"] == breadth_day:
+            files[name] = text
 
     need([f"history/{d}.json" for d in dates["dates"]])
     tickers = set()

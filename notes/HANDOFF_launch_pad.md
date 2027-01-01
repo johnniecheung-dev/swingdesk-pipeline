@@ -712,6 +712,22 @@ with or without the cross, and below LP's +5.4%. No Colab run; closed.
   drawdown no deeper than −28.6%.
 - The RLD mark is there to make paper tracking easier. It is not a reason to trade it with real money.
 
+## 1 Jan 2027: Momentum 50 page (live record of the RS rotation)
+
+`pipeline/momentum.py`, page `docs/momentum.html`, table `momentum_picks`. Not traded: the owner wants to follow it before
+deciding, and would then probably buy only the top 30. The backtest failed its drawdown bar and is flattered by missing
+delisted stocks (sections of 25 and 26 Dec 2026), so this record is the fair test. Judge it after at least a year.
+
+- Same ranking and same arithmetic as the KEEP rows of `rotation_test.py` (`keep_equity` is shared). The first 30 of the
+  list are followed as well.
+- The nightly run saves a new list on the last trading day of a month, before the next open. `site-only` does too. The
+  table is written only when that day's partition is empty, so a saved list never changes. Don't edit or delete one.
+- The first list is picked on 31 Dec 2026 (`M50_FIRST_PICK_DAY`). If it is saved after 4 Jan 2027's prices are loaded,
+  the page says it was saved late; it is still picked only from 31 Dec data.
+- A problem here never stops the nightly run: the page then says the list is not available.
+- `momentum-trial` shows the list and results without saving anything. Tests: `tests/test_momentum.py`.
+- About 37 of the 50 are normally on the watchlist too; the other 13 fail other watchlist rules.
+
 ## 1 Jan 2027: biotech, PP, EPR, BO and RLD limit tests; new versions of the Colab scripts
 
 All are single Colab runs, 2015 to 31 Dec 2026: `EMA_PCT` at the next open, ATR% 4.0–6.5, gap skip off, breadth ≥ 55%,

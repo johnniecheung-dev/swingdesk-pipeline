@@ -28,6 +28,9 @@ assert len(files) == 4 + 2 + 39 and files["data.json"] == open(os.path.join(root
 put("history/groups.json", {"asof": days[0], "groups": []}); files, _ = P.collect(base, pause=0); assert P.GROUPS in files
 put("history/groups.json", {"asof": days[1], "groups": []}); files, _ = P.collect(base, pause=0); assert P.GROUPS not in files
 os.remove(os.path.join(root, "history/groups.json"))
+put("history/momentum.json", {"asof": days[0]}); files, _ = P.collect(base, pause=0); assert P.MOMENTUM in files and P.GROUPS not in files
+put("history/momentum.json", {"asof": days[1]}); files, _ = P.collect(base, pause=0); assert P.MOMENTUM not in files
+os.remove(os.path.join(root, "history/momentum.json"))
 
 def stops(why, change):
     site(); change()

@@ -43,6 +43,7 @@ body {
 nav.pages { display: flex; gap: 4px; margin-bottom: 12px; }
 nav.pages a { text-decoration: none; color: var(--text-secondary); padding: 5px 12px; border-radius: 8px; font-size: 13px; border: 1px solid transparent; }
 nav.pages a[aria-current="page"] { color: var(--text-primary); background: var(--surface); border-color: var(--border); font-weight: 600; }
+@media (max-width: 480px) { nav.pages { gap: 0; flex-wrap: wrap; } nav.pages a { padding: 5px 4px; font-size: 11.5px; white-space: nowrap; } }
 header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 header.top h1 { font-size: 20px; margin: 0; }
 header.top .meta { color: var(--text-secondary); font-size: 13px; }
@@ -205,7 +206,7 @@ td.muted, .muted { color: var(--text-secondary); }
 </head>
 <body>
 <div class="wrap">
-  <nav class="pages"><a href="index.html">Market Monitor</a><a href="sectors.html">Sectors &amp; Groups</a><a href="watchlist.html" aria-current="page">Watchlist</a></nav>
+  <nav class="pages"><a href="index.html">Market Monitor</a><a href="sectors.html">Sectors &amp; Groups</a><a href="watchlist.html" aria-current="page">Watchlist</a><a href="momentum.html">Momentum 50</a></nav>
   <header class="top">
     <h1 id="title">Watchlist</h1>
     <div class="meta"><label class="daypick" id="daypick" hidden>Day <select id="day" aria-label="Watchlist day"></select></label><span id="criteria"></span>

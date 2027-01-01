@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momentum 50</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9; --surface: #ffffff; --border: #e3e5e8; --grid: #ececec; --axis: #c9c9c9;
+  --text-primary: #191919; --text-secondary: #666666;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --up: #257de0; --down: #ec4647;
+  --warn: #fbb315;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #111111; --surface: #191919; --border: #2c2c2c; --grid: #262626; --axis: #444444;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --up: #338ced; --down: #eb6263;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111; --surface: #191919; --border: #2c2c2c; --grid: #262626; --axis: #444444;
+  --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+  --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  --up: #338ced; --down: #eb6263;
+}
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0; background: var(--bg); color: var(--text-primary);
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums; overflow-x: clip;
+}
+.wrap { max-width: 1440px; margin: 0 auto; padding: 16px 20px 48px; }
+nav.pages { display: flex; gap: 4px; margin-bottom: 12px; }
+nav.pages a { text-decoration: none; color: var(--text-secondary); padding: 5px 12px; border-radius: 8px; font-size: 13px; border: 1px solid transparent; }
+nav.pages a[aria-current="page"] { color: var(--text-primary); background: var(--surface); border-color: var(--border); font-weight: 600; }
+header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+header.top h1 { font-size: 20px; margin: 0; }
+header.top .meta { color: var(--text-secondary); font-size: 13px; }
+.daypick { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; }
+.daypick select { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 7px; padding: 3px 6px; }
+.daypick[hidden] { display: none; }
+button.theme { background: none; border: 1px solid var(--border); color: var(--text-secondary); border-radius: 6px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12px; margin-left: 10px; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.card h2 { font-size: 15px; margin: 0 0 2px; }
+.muted { color: var(--text-secondary); }
+.small { font-size: 12.5px; }
+.sub { color: var(--text-secondary); margin: -6px 0 12px; }
+.tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 12px; }
+.tiles .card { padding: 12px 14px; }
+.tiles .k, .tiles .s { font-size: 12px; color: var(--text-secondary); }
+.tiles .v { font-size: 22px; font-weight: 700; }
+.two { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.side { display: grid; gap: 12px; }
+.ctl { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.range { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.range button { font: inherit; font-size: 12.5px; border: 0; background: var(--surface); color: var(--text-secondary); padding: 5px 12px; cursor: pointer; }
+.range button + button { border-left: 1px solid var(--border); }
+.range button[aria-pressed="true"] { background: var(--bg); color: var(--text-primary); font-weight: 600; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+th { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); text-align: right; padding: 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { text-align: right; padding: 6px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+.l { text-align: left; }
+td .co { white-space: normal; color: var(--text-secondary); font-size: 12px; }
+td a { color: var(--text-primary); font-weight: 700; text-underline-offset: 3px; }
+.pill { display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 1px 9px; font-size: 12px; color: var(--text-secondary); }
+.pill.new { border-color: var(--s1); color: var(--text-primary); font-weight: 600; }
+.up { color: var(--up); } .dn { color: var(--down); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lg { display: flex; gap: 14px; font-size: 12.5px; margin: 8px 0 2px; flex-wrap: wrap; }
+.lg i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+#chart svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
+#chart text { font-size: 11px; fill: var(--text-secondary); }
+#chart text.end { font-weight: 600; fill: var(--text-primary); }
+#read { font-size: 12.5px; color: var(--text-secondary); min-height: 18px; }
+.rules { margin: 8px 0 0; padding-left: 18px; font-size: 13px; } .rules li { margin: 3px 0; }
+.foot { color: var(--text-secondary); font-size: 11.5px; margin-top: 10px; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+@media (max-width: 900px) { .two { grid-template-columns: minmax(0, 1fr); } .tiles { grid-template-columns: 1fr 1fr; } .tiles .card:last-child { grid-column: 1 / -1; } }
+@media (max-width: 560px) { .hp { display: none; } }
+@media (max-width: 480px) { nav.pages { gap: 0; flex-wrap: wrap; } nav.pages a { padding: 5px 4px; font-size: 11.5px; white-space: nowrap; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="pages"><a href="index.html">Market Monitor</a><a href="sectors.html">Sectors &amp; Groups</a><a href="watchlist.html">Watchlist</a><a href="momentum.html" aria-current="page">Momentum 50</a></nav>
+  <header class="top">
+    <h1>Momentum 50</h1>
+    <div class="meta"><label class="daypick" id="monthpick" hidden>Month <select id="month"></select></label><span id="asof"></span>
+      <button class="theme" id="themeBtn" type="button">Light / dark</button></div>
+  </header>
+  <div class="sub">The 50 strongest stocks by RS, picked once a month. A test list, not a recommendation.</div>
+  <section class="card" id="none" hidden></section>
+  <div id="main" hidden>
+    <section class="tiles" id="tiles"></section>
+    <div class="two">
+      <section class="card">
+        <h2 id="listtitle"></h2>
+        <div class="muted small" id="listnote"></div>
+        <div class="ctl"><div class="range" id="size" role="group" aria-label="List size"></div><div class="range" id="show" role="group" aria-label="Show"></div></div>
+        <div id="list"></div>
+      </section>
+      <div class="side">
+        <section class="card">
+          <h2>Against QQQ and SPY</h2>
+          <div class="muted small">Value of $100 from the start. Costs are taken off the list, not off QQQ or SPY. No dividends.</div>
+          <div class="lg" id="legend"></div><div id="chart"></div><div id="read"></div><div id="months"></div>
+        </section>
+        <section class="card">
+          <h2>How it works</h2>
+          <ul class="rules">
+            <li>Picked at the last close of each month, traded at the next open.</li>
+            <li>The 50 highest RS ratings, 90 or more, trading at least $8M a day. The top 30 is the first 30 of the same list.</li>
+            <li>Stocks still on the list are kept. Dropped ones are sold.</li>
+            <li>Every stock is reset to an equal share each month.</li>
+            <li>0.2% cost on everything bought or sold.</li>
+            <li>GME and RGC are left out, as in the backtest.</li>
+            <li>A saved list is never changed.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+  <p class="foot">Updated automatically after each US trading day. The list changes once a month.</p>
+  <p class="foot">Personal research site. Not financial advice, and not a recommendation to buy or sell. Data may be wrong, late or incomplete. Do your own research.</p>
+</div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const day = s => new Date(s + 'T00:00:00');
+const fmt = (s, o) => day(s).toLocaleDateString('en-US', o);
+const fmtDate = s => fmt(s, { month: 'short', day: 'numeric', year: 'numeric' });
+const pct = (v, d = 1) => v == null ? '–' : (+v.toFixed(d) < 0 ? '−' : '+') + Math.abs(v).toFixed(d) + '%';
+const cls = v => v == null || +v.toFixed(1) === 0 ? '' : v < 0 ? 'dn' : 'up';
+const price = v => v == null ? '–' : v.toFixed(2);
+const LINES = [['eq', '--s1'], ['qqq', '--s2'], ['spy', '--s7']];
+let D, size = '50', pickI = 0, show = 'all';
+
+// the month a list is held: the month after its pick day
+const heldMonth = x => { const d = day(x.picked); return new Date(d.getFullYear(), d.getMonth() + 1, 1); };
+const label = (x, o = { month: 'long', year: 'numeric' }) => heldMonth(x).toLocaleDateString('en-US', o);
+const group = (id, items, now, click) => {
+  $(id).innerHTML = items.map(([k, t]) => `<button type="button" data-k="${k}" aria-pressed="${k === now}">${t}</button>`).join('');
+  for (const b of $(id).children) b.onclick = () => { click(b.dataset.k); render(); $(id).querySelector(`[data-k="${b.dataset.k}"]`)?.focus(); };
+};
+
+function render() {
+  const S = D.size[size], x = S.lists[pickI], n = x.rows.length, first = pickI === 0;
+  const mo = S.months[pickI], started = S.months.length > 0, fresh = x.rows.filter(r => r.new).length;
+  const since = S.eq.at(-1) - 100, name = 'Top ' + size;
+  const tile = (k, v, s, c = '') => `<div class="card"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`;
+  $('tiles').innerHTML = [
+    tile(label(x, { month: 'long' }) + (mo?.part ? ' so far' : ''), mo ? pct(mo.ret) : '–', mo ? `QQQ ${pct(mo.qqq)}` : 'starts at the next open', cls(mo?.ret)),
+    tile(`${name} since the start`, started ? pct(since) : '–', `from ${label(S.lists[0], { month: 'short', year: 'numeric' })}`, started ? cls(since) : ''),
+    tile('QQQ since the start', started ? pct(S.qqq.at(-1) - 100) : '–', started ? `SPY ${pct(S.spy.at(-1) - 100)}` : 'for comparison', started ? cls(S.qqq.at(-1) - 100) : ''),
+    tile(`${name} worst fall`, started ? pct(S.worst) : '–', 'from its highest close', started ? cls(S.worst) : ''),
+    tile('Changes', first ? 'First list' : `${fresh} new`, first ? `${n} stocks` : `${n - fresh} kept, ${x.dropped.length} dropped`)].join('');
+
+  $('listtitle').textContent = `${label(x, { month: 'long' })} list`;
+  const target = (100 / +size).toFixed(1).replace('.0', '') + '%';
+  $('listnote').textContent = `Picked at the ${fmtDate(x.picked)} close. ` + (x.bought
+    ? `Bought at the ${fmtDate(x.bought)} open, ${target} in each. Prices to ${fmtDate(x.to)}.`
+    : `To be traded at the next open, ${target} in each.`) + (D.late.includes(x.picked) ? ' This list was saved late.' : '');
+  group('size', [['50', 'Top 50'], ['30', 'Top 30']], size, k => { size = k; try { localStorage.m50size = k; } catch {} });
+  if (first) show = 'all';
+  $('show').hidden = first;
+  group('show', [['all', `All ${n}`], ['new', `New ${fresh}`], ['kept', `Kept ${n - fresh}`], ['dropped', `Dropped ${x.dropped.length}`]], show, k => show = k);
+
+  const on = new Set(D.watchlist), live = pickI === S.lists.length - 1;
+  const tick = t => on.has(t) && live ? `<a href="watchlist.html#${encodeURIComponent(t)}" title="On today's watchlist: open its chart">${esc(t)}</a>` : `<b>${esc(t)}</b>`;
+  const rows = show === 'dropped' ? [] : x.rows.map((r, i) => [r, i]).filter(([r]) => show === 'all' || r.new === (show === 'new'));
+  $('list').innerHTML = show === 'dropped'
+    ? `<p class="muted small">On the list before, ${x.bought ? 'sold at the ' + fmtDate(x.bought) + ' open' : 'to be sold at the next open'}</p><div class="chips">${x.dropped.map(t => `<span class="pill">${esc(t)}</span>`).join('') || 'None'}</div>`
+    : `<table><thead><tr><th class="l">#</th><th class="l">Stock</th>${first ? '' : '<th class="l">Change</th>'}<th>RS</th>${x.bought ? '<th class="hp">Bought at</th>' : ''}<th class="${x.bought ? 'hp' : ''}">Last</th>${first && !x.bought ? '' : `<th title="Share of the whole list's value at the last close">Share${x.bought ? '' : ' now'}</th>`}${x.bought ? '<th>Return</th>' : ''}</tr></thead><tbody>` +
+      rows.map(([r, i]) => `<tr><td class="l muted">${i + 1}</td><td class="l">${tick(r.t)}<div class="co">${esc(D.about[r.t]?.[1] || D.about[r.t]?.[0])}</div></td>` +
+        (first ? '' : `<td class="l"><span class="pill ${r.new ? 'new' : ''}">${r.new ? 'New' : 'Kept'}</span></td>`) +
+        `<td>${D.rs[x.picked][i] ?? '–'}</td>${x.bought ? `<td class="hp">${price(r.open)}</td>` : ''}<td class="${x.bought ? 'hp' : ''}">${price(r.last)}</td>` +
+        (first && !x.bought ? '' : `<td>${r.share == null ? '–' : r.share.toFixed(1) + '%'}</td>`) +
+        (x.bought ? `<td class="${cls(r.ret)}">${pct(r.ret)}</td>` : '') + '</tr>').join('') + '</tbody></table>' +
+      (live && x.rows.some(r => on.has(r.t)) ? '<div class="foot">Underlined stocks are also on today\'s Watchlist.</div>' : '');
+
+  const names = [name, 'QQQ', 'SPY'];
+  $('legend').innerHTML = started ? LINES.map(([, c], i) => `<span><i style="background:var(${c})"></i>${names[i]}</span>`).join('') : '';
+  chart(S, names);
+  $('months').innerHTML = started ? `<table><thead><tr><th class="l">Month</th><th>${name}</th><th>QQQ</th><th>SPY</th></tr></thead><tbody>` +
+    S.months.map(m => `<tr><td class="l">${fmt(m.m + '-01', { month: 'short', year: 'numeric' })}${m.part ? ' <span class="muted">so far</span>' : ''}</td><td class="${cls(m.ret)}">${pct(m.ret)}</td><td>${pct(m.qqq)}</td><td>${pct(m.spy)}</td></tr>`).reverse().join('') + '</tbody></table>' : '';
+}
+
+function chart(S, names) {
+  const N = S.eq.length, el = $('chart');
+  $('read').textContent = '';
+  if (N < 2) { el.innerHTML = '<p class="muted small">Starts after the first trading day.</p>'; return; }
+  const W = Math.max(260, el.clientWidth), H = 210, l = 34, r = 44, t = 12, b = 22;
+  const all = LINES.flatMap(([k]) => S[k]), lo0 = Math.min(...all), hi0 = Math.max(...all);
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(s => (hi0 - lo0) / s <= 5) ?? 1000;
+  const lo = Math.floor(lo0 / step) * step, hi = Math.max(lo + step, Math.ceil(hi0 / step) * step);
+  const X = i => l + i * (W - l - r) / (N - 1), Y = v => t + (hi - v) * (H - t - b) / (hi - lo);
+  let g = '';
+  for (let v = lo; v <= hi; v += step) g += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(${v === 100 ? '--axis' : '--grid'})"/><text x="0" y="${Y(v) + 4}">${v}</text>`;
+  const k = Math.min(N, W < 420 ? 3 : 4), long = N > 250;
+  for (let j = 0; j < k; j++) { const i = Math.round(j * (N - 1) / (k - 1)); g += `<text x="${X(i)}" y="${H - 4}" text-anchor="middle">${fmt(D.days[i], long ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' })}</text>`; }
+  const ends = LINES.map(([key], i) => [i, Y(S[key].at(-1))]).sort((p, q) => p[1] - q[1]);
+  for (let i = 1; i < 3; i++) ends[i][1] = Math.max(ends[i][1], ends[i - 1][1] + 13);
+  const over = Math.max(0, ends[2][1] - (H - b)); for (const e of ends) e[1] -= over;
+  for (const [key, c] of LINES) g += `<polyline points="${S[key].map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')}" fill="none" stroke="var(${c})" stroke-width="2" stroke-linejoin="round"/>`;
+  for (const [i, y] of ends) g += `<text class="end" x="${W - r + 6}" y="${y + 4}">${S[LINES[i][0]].at(-1).toFixed(0)}</text>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${names.join(', ')}: value of $100 from the start">${g}<line class="cx" y1="${t}" y2="${H - b}" stroke="var(--axis)" visibility="hidden"/></svg>`;
+  const s = el.firstChild, cx = s.querySelector('.cx');
+  s.onpointermove = e => {
+    const i = Math.max(0, Math.min(N - 1, Math.round((e.clientX - s.getBoundingClientRect().left - l) / ((W - l - r) / (N - 1)))));
+    cx.setAttribute('x1', X(i)); cx.setAttribute('x2', X(i)); cx.setAttribute('visibility', 'visible');
+    $('read').textContent = fmtDate(D.days[i]) + ': ' + LINES.map(([key], j) => `${names[j]} $${S[key][i].toFixed(1)}`).join(' · ');
+  };
+  s.onpointerleave = () => { cx.setAttribute('visibility', 'hidden'); $('read').textContent = ''; };
+}
+
+try { const t = localStorage.getItem('mbd-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('mbd-theme', root.dataset.theme); } catch (e) {}
+});
+
+fetch('history/momentum.json').then(x => x.ok ? x.json() : Promise.reject()).then(j => {
+  D = j;
+  try { if (D.size[localStorage.m50size]) size = localStorage.m50size; } catch {}
+  const L = D.size[size].lists;
+  pickI = L.length - 1;
+  $('month').innerHTML = L.map((x, i) => `<option value="${i}">${label(x)}</option>`).reverse().join('');
+  $('month').value = pickI;
+  $('month').onchange = () => { pickI = +$('month').value; show = 'all'; render(); };
+  $('monthpick').hidden = L.length < 2;
+  $('asof').textContent = fmtDate(D.asof);
+  $('main').hidden = false;
+  render();
+  let w = innerWidth;
+  addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; render(); } });
+}).catch(() => { $('none').hidden = false; $('none').textContent = 'The list is not available right now. It is rebuilt after the next US trading day.'; });
+}
+</script>
+</body>
+</html>

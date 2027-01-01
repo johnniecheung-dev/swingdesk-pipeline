@@ -19,7 +19,7 @@ import pandas as pd
 from google.cloud import bigquery
 
 from pipeline import config as C
-from pipeline import breadth, download, earnings_upcoming, groups, history, market_cap, splits, upload, watchlist
+from pipeline import breadth, download, earnings_upcoming, groups, history, market_cap, momentum, splits, upload, watchlist
 from pipeline.report import Report
 
 
@@ -222,8 +222,14 @@ def main():
         if problem:
             rep.warning(problem)
 
+        # ── 4d. Momentum 50 (a problem here never stops the run) ─────────
+        m_files, lines, problem = momentum.refresh(client, day, {r["Ticker"] for r in w_rows}, write=not args.no_write_bq)
+        rep.section("Momentum 50", lines)
+        if problem:
+            rep.warning(problem)
+
         # ── 5. Website files (all or nothing) ────────────────────────────
-        write_site({"data.json": b_json, "watchlist_data.js": w_js, **h_files, **g_files})
+        write_site({"data.json": b_json, "watchlist_data.js": w_js, **h_files, **g_files, **m_files})
         rep.section("Website", [f"Updated {C.SITE_DIR}/data.json, {C.SITE_DIR}/watchlist_data.js and "
                                 f"the watchlist history for {b_sum['date']}."])
         rep.write()
