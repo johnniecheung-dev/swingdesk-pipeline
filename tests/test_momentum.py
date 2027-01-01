@@ -38,7 +38,8 @@ for i, t in enumerate(names):
 ALL = pd.concat(frames, ignore_index=True)
 ALL["d"] = pd.to_datetime(ALL["date"])
 profile = pd.DataFrame({"ticker": names, "sector": ["Index" if t in ("SPY", "QQQ", "IDX") else "Tech" for t in names],
-                        "name": [None if t == "S003" else t + " Inc" for t in names], "industry": "Chips"})
+                        "name": [None if t == "S003" else t + " Inc" for t in names], "industry": "Chips",
+                        "specialty": [None if t == "S007" else "AI Chips" for t in names]})
 
 
 class Client:
@@ -133,6 +134,8 @@ for n in (50, 30):
     now = {q["t"] for q in S["lists"][1]["rows"]}
     assert set(S["lists"][1]["dropped"]) == prev - now and {q["t"] for q in S["lists"][1]["rows"] if q["new"]} == now - prev and prev - now
 assert final["watchlist"] == [t for t in ("S000", "S007") if t in final["about"]] and "S003" in profile.ticker.values
+
+assert all(v == ["" if t == "S003" else t + " Inc", "Chips", "" if t == "S007" else "AI Chips"] for t, v in final["about"].items())
 
 # the evening a month ends: the new list waits, with what is held now; the finished month is no longer "so far"
 w = night[T("2027-01-29")]["size"]["50"]

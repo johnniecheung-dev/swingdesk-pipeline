@@ -151,7 +151,8 @@ def site_data(client, picks, day, on_watchlist=()):
     m = {c: p.assign(**{c: pd.to_numeric(p[c], errors="coerce").astype(float)}).pivot(index="date", columns="ticker", values=c)
              .reindex(index=cal, columns=[*names, "QQQ", C.REFERENCE_TICKER]) for c in ("open", "close")}
     m["open"] = m["open"].where(m["open"] > 0)
-    about = client.query(f"""SELECT ticker, ANY_VALUE(company_name) AS name, ANY_VALUE(industry) AS industry
+    about = client.query(f"""SELECT ticker, ANY_VALUE(company_name) AS name, ANY_VALUE(industry) AS industry,
+               TRIM(ANY_VALUE(specialty)) AS specialty
         FROM `{C.PROFILE_TABLE}` GROUP BY ticker""").to_dataframe().set_index("ticker")
     text = lambda t, c: about[c].get(t) if t in about.index and pd.notna(about[c].get(t)) else ""
     rs = {f"{d:%Y-%m-%d}": [num(v, 0) for v in g.sort_values("rank")["rs"]] for d, g in picks.groupby("pick_day")}
@@ -159,7 +160,7 @@ def site_data(client, picks, day, on_watchlist=()):
     held_jump = sorted(t for t in names if ((jumps[t] >= C.SPLIT_JUMP_UP) | (jumps[t] <= C.SPLIT_JUMP_DOWN)).any())
     return {"asof": f"{cal[-1]:%Y-%m-%d}", "days": [f"{d:%Y-%m-%d}" for d in cal], "rs": rs,
             "late": [f"{d:%Y-%m-%d}" for d, g in picks.groupby("pick_day") if g["late"].any()],
-            "about": {t: [text(t, "name"), text(t, "industry")] for t in names},
+            "about": {t: [text(t, "name"), text(t, "industry"), text(t, "specialty")] for t in names},
             "watchlist": sorted(set(names) & set(on_watchlist)),
             "size": {str(n): results(lists, m, n) for n in SIZES}}, held_jump
 
@@ -217,7 +218,7 @@ def main():
     if data:
         x = data["size"][str(max(SIZES))]["lists"][-1]
         rep.table(f"Picked on {x['picked']}", pd.DataFrame([{"#": i + 1, "ticker": r["t"], "RS": data["rs"][x["picked"]][i],
-                  "name": data["about"][r["t"]][0], "industry": data["about"][r["t"]][1], "last": r["last"],
+                  "name": data["about"][r["t"]][0], "industry": data["about"][r["t"]][1], "group": data["about"][r["t"]][2], "last": r["last"],
                   "return %": r["ret"]} for i, r in enumerate(x["rows"])]))
         rep.section("File size", [f"{len(json.dumps(data, separators=(',', ':'))) / 1024:.0f} KB"])
     if problem:

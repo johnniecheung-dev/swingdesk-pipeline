@@ -72,6 +72,7 @@ td { text-align: right; padding: 6px; border-bottom: 1px solid var(--grid); whit
 .l { text-align: left; }
 td .co { white-space: normal; color: var(--text-secondary); font-size: 12px; }
 td a { color: var(--text-primary); font-weight: 700; text-underline-offset: 3px; }
+td a.g { font-weight: 400; text-decoration: none; } td a.g:hover { text-decoration: underline; } td .g { color: var(--text-primary); }
 .pill { display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 1px 9px; font-size: 12px; color: var(--text-secondary); }
 .pill.new { border-color: var(--s1); color: var(--text-primary); font-weight: 600; }
 .up { color: var(--up); } .dn { color: var(--down); }
@@ -145,7 +146,7 @@ const pct = (v, d = 1) => v == null ? '–' : (+v.toFixed(d) < 0 ? '−' : '+') 
 const cls = v => v == null || +v.toFixed(1) === 0 ? '' : v < 0 ? 'dn' : 'up';
 const price = v => v == null ? '–' : v.toFixed(2);
 const LINES = [['eq', '--s1'], ['qqq', '--s2'], ['spy', '--s7']];
-let D, size = '50', pickI = 0, show = 'all';
+let D, GR = new Set(), size = '50', pickI = 0, show = 'all';
 
 // the month a list is held: the month after its pick day
 const heldMonth = x => { const d = day(x.picked); return new Date(d.getFullYear(), d.getMonth() + 1, 1); };
@@ -179,11 +180,16 @@ function render() {
 
   const on = new Set(D.watchlist), live = pickI === S.lists.length - 1;
   const tick = t => on.has(t) && live ? `<a href="watchlist.html#${encodeURIComponent(t)}" title="On today's watchlist: open its chart">${esc(t)}</a>` : `<b>${esc(t)}</b>`;
+  const about = t => {                                        // industry · group name; the group opens on Sectors & Groups if it is listed there
+    const [name, industry, g] = D.about[t] || [];
+    return [industry || name, g && (GR.has(g) ? `<a class="g" href="sectors.html#group=${encodeURIComponent(g)}" title="Open this group on Sectors &amp; Groups">${esc(g)} <span aria-hidden="true">→</span></a>` : `<span class="g">${esc(g)}</span>`)]
+      .map((x, i) => i ? x : esc(x)).filter(Boolean).join(' · ');
+  };
   const rows = show === 'dropped' ? [] : x.rows.map((r, i) => [r, i]).filter(([r]) => show === 'all' || r.new === (show === 'new'));
   $('list').innerHTML = show === 'dropped'
     ? `<p class="muted small">On the list before, ${x.bought ? 'sold at the ' + fmtDate(x.bought) + ' open' : 'to be sold at the next open'}</p><div class="chips">${x.dropped.map(t => `<span class="pill">${esc(t)}</span>`).join('') || 'None'}</div>`
     : `<table><thead><tr><th class="l">#</th><th class="l">Stock</th>${first ? '' : '<th class="l">Change</th>'}<th>RS</th>${x.bought ? '<th class="hp">Bought at</th>' : ''}<th class="${x.bought ? 'hp' : ''}">Last</th>${first && !x.bought ? '' : `<th title="Share of the whole list's value at the last close">Share${x.bought ? '' : ' now'}</th>`}${x.bought ? '<th>Return</th>' : ''}</tr></thead><tbody>` +
-      rows.map(([r, i]) => `<tr><td class="l muted">${i + 1}</td><td class="l">${tick(r.t)}<div class="co">${esc(D.about[r.t]?.[1] || D.about[r.t]?.[0])}</div></td>` +
+      rows.map(([r, i]) => `<tr><td class="l muted">${i + 1}</td><td class="l">${tick(r.t)}<div class="co">${about(r.t)}</div></td>` +
         (first ? '' : `<td class="l"><span class="pill ${r.new ? 'new' : ''}">${r.new ? 'New' : 'Kept'}</span></td>`) +
         `<td>${D.rs[x.picked][i] ?? '–'}</td>${x.bought ? `<td class="hp">${price(r.open)}</td>` : ''}<td class="${x.bought ? 'hp' : ''}">${price(r.last)}</td>` +
         (first && !x.bought ? '' : `<td>${r.share == null ? '–' : r.share.toFixed(1) + '%'}</td>`) +
@@ -247,6 +253,7 @@ fetch('history/momentum.json').then(x => x.ok ? x.json() : Promise.reject()).the
   render();
   let w = innerWidth;
   addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; render(); } });
+  fetch('history/groups.json').then(x => x.ok ? x.json() : Promise.reject()).then(g => { GR = new Set(g.groups.map(x => x.name)); render(); }).catch(() => {});
 }).catch(() => { $('none').hidden = false; $('none').textContent = 'The list is not available right now. It is rebuilt after the next US trading day.'; });
 }
 </script>
