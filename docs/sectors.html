@@ -102,6 +102,8 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
 .gs .sub td { white-space: normal; text-align: left; background: var(--bg); padding: 8px 10px; }
 .gs .chips { display: flex; flex-wrap: wrap; gap: 5px; position: sticky; left: 10px; max-width: calc(100cqw - 20px); }   /* phone: fits the screen while the table scrolls sideways */
 .gs .chips span { border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 1px 7px; font-size: 12px; }
+.gs .chips a:not(.on) { border: 1px solid var(--s1); border-radius: 6px; background: var(--surface); color: var(--text-primary); padding: 1px 7px; font-size: 12px; text-decoration: none; }
+.gs .chips a:not(.on):hover { background: color-mix(in srgb, var(--s1) 12%, var(--surface)); }
 .gs .chips em { font-style: normal; color: var(--text-secondary); font-size: 12px; align-self: center; }
 .gs .more { font: inherit; font-size: 12.5px; margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-primary); padding: 4px 12px; cursor: pointer; }
 .gs .more[hidden] { display: none; }
@@ -114,6 +116,19 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
 @media (max-width: 640px) { .gs th, .gs td { padding: 6px 6px; } .gs table { font-size: 12px; } .gs .nm { white-space: normal; } .gs .nm small { display: block; margin: 0; } }
 .foot { color: var(--text-secondary); font-size: 11.5px; margin-top: 10px; }
 :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+.movers { padding: 14px 16px; margin-bottom: 12px; }
+.mvhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.mvhead h2 { font-size: 15px; margin: 0; } .mvhead .muted { font-size: 12.5px; color: var(--text-secondary); }
+.mvgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 36px; }
+.mvgrid h3 { font-size: 12.5px; margin: 0 0 2px; color: var(--text-secondary); font-weight: 600; }
+.mv { display: grid; grid-template-columns: minmax(0, 1fr) 150px 92px; align-items: center; gap: 12px; width: 100%; padding: 7px 6px; border: 0; border-top: 1px solid var(--grid); background: none; font: inherit; font-size: 13px; color: inherit; text-align: left; cursor: pointer; }
+.mv:hover { background: var(--bg); }
+.mv b { display: block; font-weight: 600; } .mv small { color: var(--text-secondary); font-size: 11.5px; }
+.mv small i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; }
+.mv .num { text-align: right; white-space: nowrap; font-weight: 600; } .mv .num span { color: var(--text-secondary); font-weight: 400; }
+.mv svg { display: block; width: 100%; height: 14px; overflow: visible; }
+@media (max-width: 860px) { .mvgrid { grid-template-columns: 1fr; gap: 14px; } }
+@media (max-width: 480px) { .mv { grid-template-columns: minmax(0, 1fr) 76px 86px; gap: 8px; } }
 </style>
 </head>
 <body>
@@ -125,6 +140,10 @@ button.theme { background: none; border: 1px solid var(--border); color: var(--t
       <button class="theme" id="themeBtn" type="button">Light / dark</button></div>
   </header>
 
+  <section class="card movers" id="movers" hidden>
+    <div class="mvhead"><h2>Biggest movers</h2><span class="muted" id="mvnote"></span></div>
+    <div class="mvgrid" id="mvgrid"></div>
+  </section>
   <section class="card sectors gs" id="gs" hidden>
     <h2>Group strength</h2>
     <div class="mk" id="gsmk"></div>
@@ -290,15 +309,39 @@ const TOPN = 10, MAXCHIPS = 40; let GALL = false; const LABEL = s => s === 4 ? [
 const gval = (g, i) => i < 4 ? g.now[i] : g.rs ?? -1;     // columns 0-3 = the checks, 4 = median RS rating
 const avg3 = v => (v[0] + v[1] + v[2]) / 3;
 const sgn1 = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
+let M50 = new Set();      // the newest Momentum 50 list: its stocks open their chart too, without the tick
 // watchlist stocks are ticked, always listed (also past the first MAXCHIPS) and open their chart
 const ONWL = new Set(WL.rows.map(x => x.Ticker));
 function chips(g) {
-  const show = g.stocks.filter(([k], i) => i < MAXCHIPS || ONWL.has(k)), left = g.stocks.length - show.length;
+  const show = g.stocks.filter(([k], i) => i < MAXCHIPS || ONWL.has(k) || M50.has(k)), left = g.stocks.length - show.length;
   return show.map(([k, v, ok]) => ONWL.has(k)
     ? `<a class="on${ok ? '' : ' off'}" href="watchlist.html#${encodeURIComponent(k)}" title="On today's watchlist: open its chart"><i class="tick">✓</i> <b>${esc(k)}</b> ${sgn1(v)}</a>`
+    : M50.has(k) ? `<a class="${ok ? '' : 'off'}" href="watchlist.html#${encodeURIComponent(k)}" title="On Momentum 50, not on today's watchlist: open its chart"><b>${esc(k)}</b> ${sgn1(v)}</a>`
     : `<span class="${ok ? '' : 'off'}"><b>${esc(k)}</b> ${sgn1(v)}</span>`).join('') + (left ? `<em>and ${left} weaker</em>` : '');
 }
+// the 5 groups that gained and lost most since GS.back trading days ago, on the same average as the arrows in the table
+const MOVERS = 5;
+function renderMovers() {
+  const box = document.getElementById('movers'); box.hidden = !GS || ASOF !== GS.asof; if (box.hidden) return;
+  const all = GS.groups.map(g => ({ g, a: avg3(g.was), b: avg3(g.now) })).map(x => ({ ...x, d: x.b - x.a })).sort((x, y) => y.d - x.d);
+  const X = v => 5 + v * 1.4;
+  const row = ({ g, a, b, d }) => { const c = d > 0 ? '--up' : '--down', [l, lc] = LABEL(g.score), [wl] = LABEL(g.wasScore);
+    return `<button type="button" class="mv" data-mv="${esc(g.name)}" title="${esc(g.name)}: on average ${Math.round(a)}% of its stocks passed each check ${GS.back} trading days ago, ${Math.round(b)}% now. Click to see its stocks"><span><b>${esc(g.name)}</b><small><i style="background:var(${lc})"></i>${wl === l ? 'Still ' + l.toLowerCase() : `${wl} → ${l}`}</small></span>` +
+      `<svg viewBox="0 0 150 14" preserveAspectRatio="none" aria-hidden="true"><line x1="5" x2="145" y1="7" y2="7" stroke="var(--grid)" stroke-width="2" vector-effect="non-scaling-stroke"/><line x1="${X(a)}" x2="${X(b)}" y1="7" y2="7" stroke="var(${c})" stroke-width="4" stroke-linecap="round" vector-effect="non-scaling-stroke"/><line x1="${X(b)}" x2="${X(b)}" y1="7" y2="7" stroke="var(${c})" stroke-width="11" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>` +
+      `<span class="num"><span>${Math.round(a)} →</span> ${Math.round(b)}%</span></button>`; };
+  document.getElementById('mvnote').textContent = `Strength now against ${GS.back} trading days ago. Strength = the share of its stocks passing, averaged over the first three checks below.`;
+  document.getElementById('mvgrid').innerHTML = [['▲ Getting stronger', all.filter(x => x.d > 0).slice(0, MOVERS)], ['▼ Getting weaker', all.filter(x => x.d < 0).slice(-MOVERS).reverse()]]
+    .map(([h, r]) => `<div><h3>${h}</h3>${r.map(row).join('') || '<small class="muted">None</small>'}</div>`).join('');
+}
+function openGroup(name) {
+  const i = GS.groups.findIndex(g => g.name === name); if (i < 0) return;
+  if (i >= TOPN || gsort != null) GALL = true;
+  GSEL = name; GOPEN.add(name); renderGroups();
+  const tr = document.querySelector('#gstab tr.sel'); if (tr) tr.scrollIntoView({ block: 'center' });
+}
+document.getElementById('mvgrid').addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (b) openGroup(b.dataset.mv); });
 function renderGroups() {
+  renderMovers();
   const box = document.getElementById('gs');
   box.hidden = !GS || ASOF !== GS.asof;
   if (box.hidden) return;
@@ -319,16 +362,13 @@ function renderGroups() {
   const more = document.getElementById('gsmore');
   more.hidden = GS.groups.length <= TOPN;
   more.textContent = GALL ? `Show the top ${TOPN} only` : `Show all ${GS.groups.length} groups`;
-  document.getElementById('gsnote').textContent = `Every listed stock counts, not only the watchlist. Share of each group's stocks above their 20-day EMA, above their 50-day average, and with an RS line above its 21-day EMA; then the typical 1-month return minus SPY's, in points. Leading = at least ${GS.pass}% on all three and ahead of SPY; Mixed = 2 or 3 of the 4; Lagging = 0 or 1. Default order: checks passed, then 1 month vs SPY. ▲ ▼ = stronger or weaker than ${GS.back} trading days ago. RS rating = the group's median (1–99, 50 = average stock); it looks back over many months and is not part of the label. Click a group for its stocks (return vs SPY; faded = fails a check). ✓ = on today's watchlist; click one to open its chart.`;
+  document.getElementById('gsnote').textContent = `Every listed stock counts, not only the watchlist. Share of each group's stocks above their 20-day EMA, above their 50-day average, and with an RS line above its 21-day EMA; then the typical 1-month return minus SPY's, in points. Leading = at least ${GS.pass}% on all three and ahead of SPY; Mixed = 2 or 3 of the 4; Lagging = 0 or 1. Default order: checks passed, then 1 month vs SPY. ▲ ▼ = stronger or weaker than ${GS.back} trading days ago. RS rating = the group's median (1–99, 50 = average stock); it looks back over many months and is not part of the label. Click a group for its stocks (return vs SPY; faded = fails a check). ✓ = on today's watchlist. Stocks with a blue border open their chart: today's watchlist and Momentum 50.`;
 }
 // sectors.html#group=<name> (from the watchlist page): open that group, mark it and bring it into view
 function gotoGroup() {
   const m = location.hash.match(/^#group=(.+)/); if (!m || !GS) return;
   let name; try { name = decodeURIComponent(m[1]); } catch (e) { return; }
-  const i = GS.groups.findIndex(g => g.name === name); if (i < 0) return;
-  if (i >= TOPN || gsort != null) GALL = true;
-  GSEL = name; GOPEN.add(name); renderGroups();
-  const tr = document.querySelector('#gstab tr.sel'); if (tr) tr.scrollIntoView({ block: 'center' });
+  openGroup(name);
 }
 addEventListener('hashchange', gotoGroup);
 document.getElementById('gstab').addEventListener('click', ev => {
@@ -340,6 +380,7 @@ document.getElementById('gstab').addEventListener('click', ev => {
 });
 document.getElementById('gsmore').addEventListener('click', () => { GALL = !GALL; renderGroups(); });
 fetch('history/groups.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(j => { GS = j; renderGroups(); gotoGroup(); }).catch(() => {});
+fetch('history/momentum.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(j => { M50 = new Set(j.size['50'].lists.at(-1).rows.map(r => r.t)); renderGroups(); }).catch(() => {});
 fetch('data.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(j => { GB = j.breadth; renderGroups(); }).catch(() => {});
 
 // ── Day menu (same files as the watchlist page) ───────────

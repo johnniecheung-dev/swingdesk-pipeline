@@ -730,6 +730,9 @@ delisted stocks (sections of 25 and 26 Dec 2026), so this record is the fair tes
 - A problem here never stops the nightly run: the page then says the list is not available.
 - `momentum-trial` shows the list and results without saving anything. Tests: `tests/test_momentum.py`.
 - About 37 of the 50 are normally on the watchlist too; the other 13 fail other watchlist rules.
+- Every stock on the newest list opens its chart, from the Momentum 50 page and from Sectors & Groups. If it is not on today's watchlist, the Watchlist page adds it as one extra row on top with the reason; it is left out of every count. `momentum.charts` makes the chart file for listed stocks that never were on the watchlist.
+- Sectors & Groups: "Biggest movers" = the 5 groups that gained and lost most in 10 trading days (average of the first three checks). For spotting changes only; never tested as a buy signal.
+- Decided against: an RRG page, a Top 50 by market cap list, a drop-down Watchlist menu.
 
 ## 1 Jan 2027: biotech, PP, EPR, BO and RLD limit tests; new versions of the Colab scripts
 

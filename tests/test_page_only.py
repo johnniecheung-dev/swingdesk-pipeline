@@ -29,6 +29,9 @@ put("history/groups.json", {"asof": days[0], "groups": []}); files, _ = P.collec
 put("history/groups.json", {"asof": days[1], "groups": []}); files, _ = P.collect(base, pause=0); assert P.GROUPS not in files
 os.remove(os.path.join(root, "history/groups.json"))
 put("history/momentum.json", {"asof": days[0]}); files, _ = P.collect(base, pause=0); assert P.MOMENTUM in files and P.GROUPS not in files
+put("history/momentum.json", {"asof": days[0], "size": {"50": {"lists": [{"rows": [{"t": "OLD"}]}, {"rows": [{"t": x} for x in ("T1", "NEW", "GONE")]}]}}})
+put("charts/NEW.json", {"d": []}); files, s = P.collect(base, pause=0)     # a listed stock that never was on the watchlist keeps its chart
+assert "charts/NEW.json" in files and "charts/GONE.json" not in files and s["missing"] == ["charts/T39.json"]; os.remove(os.path.join(root, "charts/NEW.json"))
 put("history/momentum.json", {"asof": days[1]}); files, _ = P.collect(base, pause=0); assert P.MOMENTUM not in files
 os.remove(os.path.join(root, "history/momentum.json"))
 

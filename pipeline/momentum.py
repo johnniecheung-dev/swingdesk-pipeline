@@ -24,6 +24,7 @@ import sys
 import pandas as pd
 
 from . import config as C
+from . import history
 from . import rotation_test as R
 from .report import Report
 
@@ -239,6 +240,27 @@ def refresh(client, day, on_watchlist=(), caps=None, write=True):
         return ({FILE: json.dumps(data, separators=(",", ":"), allow_nan=False)} if data else {}), lines, problem
     except Exception as ex:
         msg = f"Momentum 50 not updated, the page says so: {type(ex).__name__}: {str(ex)[:200]}"
+        return {}, [msg], msg
+
+
+def charts(m_files, have, series, prices, day):
+    """Charts for stocks on the newest list that never were on the watchlist, so every name on the page opens one.
+    have: the files already made; series: {ticker: indicators} already worked out; prices: history.query_prices.
+    Returns ({path: text}, report lines, problem or None). Never raises."""
+    try:
+        if FILE not in m_files:
+            return {}, [], None
+        names = {r["t"] for r in json.loads(m_files[FILE])["size"][str(max(SIZES))]["lists"][-1]["rows"]}
+        want = {t for t in names if f"charts/{t}.json" not in have}
+        if want - set(series) and prices is not None:
+            series = {**series, **history.compute_all(prices, day, only=want)[1]}
+        files = {f"charts/{t}.json": json.dumps(history.chart_for(series[t], day), separators=(",", ":"), allow_nan=False)
+                 for t in sorted(want) if t in series}
+        none = sorted(t for t in want if t not in series)
+        return files, ([f"{len(files)} extra stock charts."] if files else []) + \
+            ([f"Too little price history for a chart: {', '.join(none)}"] if none else []), None
+    except Exception as ex:
+        msg = f"Momentum 50: extra stock charts not made: {type(ex).__name__}: {str(ex)[:200]}"
         return {}, [msg], msg
 
 

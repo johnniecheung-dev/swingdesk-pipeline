@@ -90,6 +90,12 @@ def collect(base, pause=2):
     missing = [n for n, t in got.items() if t is None]
     if len(missing) > MAX_MISSING_CHARTS * len(names):
         raise RuntimeError(f"{len(missing)} of {len(names)} stock charts are missing on the live site")
+    if MOMENTUM in files:                                   # charts of listed stocks that never were on the watchlist (optional)
+        size = json.loads(files[MOMENTUM]).get("size") or {}
+        extra = [f"charts/{r['t']}.json" for x in size.values() for r in x["lists"][-1]["rows"]]
+        extra = sorted(set(extra) - set(names))
+        with ThreadPoolExecutor(WORKERS) as ex:
+            got.update(zip(extra, ex.map(lambda n: fetch(base, n, stamp, pause), extra)))
     for n, t in got.items():
         if t is not None:
             json.loads(t)

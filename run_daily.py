@@ -207,6 +207,7 @@ def main():
                          f"(last {C.WL_HISTORY_MONTHS} months) into watchlist_daily."])
         since = (day - pd.DateOffset(months=C.WL_HISTORY_MONTHS) - pd.Timedelta(days=10)).normalize()
         table_rows = history.read_table(client, since)
+        prices = None
         if not args.backfill_watchlist:
             need = set(table_rows["ticker"]) | {r["Ticker"] for r in w_rows}
             prices, first_day = history.query_prices(client, day)
@@ -225,12 +226,14 @@ def main():
         # ── 4d. Momentum 50 (a problem here never stops the run) ─────────
         m_files, lines, problem = momentum.refresh(client, day, {r["Ticker"] for r in w_rows}, caps,
                                             write=not args.no_write_bq)
-        rep.section("Momentum 50", lines)
-        if problem:
-            rep.warning(problem)
+        c_files, c_lines, c_problem = momentum.charts(m_files, h_files, series, prices, day)
+        rep.section("Momentum 50", lines + c_lines)
+        for p in (problem, c_problem):
+            if p:
+                rep.warning(p)
 
         # ── 5. Website files (all or nothing) ────────────────────────────
-        write_site({"data.json": b_json, "watchlist_data.js": w_js, **h_files, **g_files, **m_files})
+        write_site({"data.json": b_json, "watchlist_data.js": w_js, **h_files, **g_files, **m_files, **c_files})
         rep.section("Website", [f"Updated {C.SITE_DIR}/data.json, {C.SITE_DIR}/watchlist_data.js and "
                                 f"the watchlist history for {b_sum['date']}."])
         rep.write()

@@ -182,7 +182,7 @@ function render() {
 
   const on = new Set(D.watchlist), live = pickI === S.lists.length - 1;
   const caps = live && D.caps, cap = t => D.caps[t] ? money(D.caps[t]) : '–';   // latest figures, so only on the newest list
-  const tick = t => on.has(t) && live ? `<a href="watchlist.html#${encodeURIComponent(t)}" title="On today's watchlist: open its chart">${esc(t)}</a>` : `<b>${esc(t)}</b>`;
+  const tick = t => live ? `<a href="watchlist.html#${encodeURIComponent(t)}" title="${on.has(t) ? "On today's watchlist" : "Not on today's watchlist"}: open its chart">${esc(t)}</a>` : `<b>${esc(t)}</b>`;
   const about = t => {                                        // industry · group name; the group opens on Sectors & Groups if it is listed there
     const [name, industry, g] = D.about[t] || [];
     return [industry || name, g && (GR.has(g) ? `<a class="g" href="sectors.html#group=${encodeURIComponent(g)}" title="Open this group on Sectors &amp; Groups">${esc(g)} <span aria-hidden="true">→</span></a>` : `<span class="g">${esc(g)}</span>`)]
@@ -197,7 +197,7 @@ function render() {
         `<td>${D.rs[x.picked][i] ?? '–'}</td>${caps ? `<td class="hp">${cap(r.t)}</td>` : ''}${x.bought ? `<td class="hp">${price(r.open)}</td>` : ''}<td class="${x.bought ? 'hp' : ''}">${price(r.last)}</td>` +
         (first && !x.bought ? '' : `<td>${r.share == null ? '–' : r.share.toFixed(1) + '%'}</td>`) +
         (x.bought ? `<td class="${cls(r.ret)}">${pct(r.ret)}</td>` : '') + '</tr>').join('') + '</tbody></table>' +
-      (live && x.rows.some(r => on.has(r.t)) ? '<div class="foot">Underlined stocks are also on today\'s Watchlist.</div>' : '');
+      (live ? '<div class="foot">Click a stock to open its chart.</div>' : '');
 
   const names = [name, 'QQQ', 'SPY'];
   $('legend').innerHTML = started ? LINES.map(([, c], i) => `<span><i style="background:var(${c})"></i>${names[i]}</span>`).join('') : '';

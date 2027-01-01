@@ -110,6 +110,8 @@ td.tk { font-weight: 700; }
 #list tr.gone td { color: var(--text-secondary); font-weight: 400; }
 #list tr.gone b { opacity: .7; }
 #list tr.gone td.l { white-space: normal; }
+#list tr.guest { cursor: pointer; } #list tr.guest b { opacity: 1; color: var(--text-primary); }
+.offlist { color: var(--text-primary); background: color-mix(in srgb, var(--warn) 16%, transparent); border-radius: 6px; padding: 1px 7px; }
 #list tr.gone small { display: block; font-size: .85em; opacity: .8; }
 @container (max-width: 385px) { th, td { padding-left: 3px; padding-right: 3px; } }
 .newtag { display: inline-block; margin-left: 5px; padding: 0 4px; border-radius: 4px; font-size: 9.5px; font-weight: 700; line-height: 14px; vertical-align: 1px; color: var(--s1); background: color-mix(in srgb, var(--s1) 16%, transparent); }
@@ -284,11 +286,13 @@ const money = v => { const [d, u] = v >= 999.5e9 ? [1e12, 'T'] : v >= 999.5e6 ? 
 const daysTo = s => s ? Math.round((new Date(s + 'T00:00:00') - ASOF) / 864e5) : null;
 
 let ROWS = [], BY = {};
+let GUEST = null;         // a stock opened by link that is not on today's list: one extra row on top, left out of every count
 let HIST = null;          // null = today's live list; otherwise {asof, rows} for a past day
 const AFTER_BARS = 42;    // past-day charts: trading days shown after the picked day (≈ 2 months)
 const CH = {};            // past-day charts, loaded per stock on demand (charts/<TICKER>.json)
 function setRows(rows, asof) {
   ASOF = new Date(asof + 'T00:00:00');
+  GUEST = null;
   ROWS = rows.map(r => ({ ...r, today: sigs(r.Signal_today), recent: sigs(r.Signal), eDays: daysTo(r.Earnings) }));
   BY = Object.fromEntries(ROWS.map(r => [r.Ticker, r]));
 }
@@ -426,7 +430,7 @@ function whyOff(c) {
   if (c.d[i] < WL.asof) return `No price for ${fmtDate(WL.asof)}`;
   const px = c.c[i], s50 = c.s50[i], s200 = c.s200[i], r = c.rsr[i], a = c.atrp[i];
   if (r != null && r < rs) out.push(`RS ${r}, minimum is ${rs}`);
-  if (a != null && a < atr) out.push(`ATR% ${f(a)}, minimum is ${f(atr)}`);
+  if (a != null && a < atr) out.push(f(a) === f(atr) ? `ATR% just under the ${f(atr)} minimum` : `ATR% ${f(a)}, minimum is ${f(atr)}`);
   if (s50 != null && px < s50 * 1.0001) out.push(`Closed below SMA50 (${f(px)} vs ${f(s50)})`);
   if (s200 != null && px < s200) out.push(`Closed below SMA200 (${f(px)} vs ${f(s200)})`);
   const dv = c.c.map((p, j) => p == null || c.v[j] == null ? null : p * c.v[j]).slice(-dvolDays).filter(v => v != null);
@@ -467,12 +471,13 @@ function renderList() {
     b.innerHTML = `${m.on} ${m.name} ${all.length}` + (out.length ? ` · <span class="out">${out.length > 2 ? out.length : esc(out.join(', '))} dropped</span>` : '');
     b.title = out.length ? `No longer on the watchlist: ${out.join(', ')}` : m.all; b.setAttribute('aria-pressed', filt[k]);
   });
+  const guest = HIST ? null : GUEST;
   const gone = picked.length && !filt.sig && !filt.sector ? Object.keys(MARKS[picked[0]].has).filter(t => !BY[t] && picked.every(k => MARKS[k].has[t]) && t.toLowerCase().includes(q)).sort() : [];
   const none = picked.length > 1 ? 'No stocks are both starred and held.' : picked[0] === 'hold' ? 'No holdings. Click ◇ beside a ticker to add one.' : 'No starred stocks. Click ☆ beside a ticker to add one.';
   const t = document.getElementById('list');
   const cols = COLS.filter(c => !c.show || c.show());
   t.innerHTML = `<thead><tr>${cols.map(c => `<th class="${c.c || ''}" data-k="${c.k}" ${c.t ? `title="${c.t}"` : ''} ${sort.k === c.k ? `aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${c.l}</th>`).join('')}</tr></thead>
-    <tbody>${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${cols.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}${gone.map(t => `<tr class="gone"><td class="tk">${markBtns(t)}<b>${esc(t)}</b></td><td class="l" colspan="${cols.length - 1}">${HIST ? 'Not on the list that day' : `<span data-why="${esc(t)}">${esc(WHY[t] || 'Checking why…')}</span><small>Last on the list ${esc(fmtDate(MARKS[picked[0]].has[t]))}</small>`}</td></tr>`).join('')}${picked.length && !VIEW.length && !gone.length ? `<tr class="gone"><td class="l" colspan="${cols.length}">${none}</td></tr>` : ''}</tbody>`;
+    <tbody>${guest ? `<tr class="gone guest" data-t="${esc(guest.Ticker)}" aria-selected="${guest.Ticker === SEL}"><td class="tk">${markBtns(guest.Ticker)}<b>${esc(guest.Ticker)}</b></td><td class="l" colspan="${cols.length - 1}">Not on today's watchlist<small>${esc(guest.why)}</small></td></tr>` : ''}${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${cols.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}${gone.map(t => `<tr class="gone"><td class="tk">${markBtns(t)}<b>${esc(t)}</b></td><td class="l" colspan="${cols.length - 1}">${HIST ? 'Not on the list that day' : `<span data-why="${esc(t)}">${esc(WHY[t] || 'Checking why…')}</span><small>Last on the list ${esc(fmtDate(MARKS[picked[0]].has[t]))}</small>`}</td></tr>`).join('')}${picked.length && !VIEW.length && !gone.length && !(guest && picked.length && picked.every(k => MARKS[k].has[guest.Ticker])) ? `<tr class="gone"><td class="l" colspan="${cols.length}">${none}</td></tr>` : ''}</tbody>`;
   if (!HIST) gone.forEach(loadWhy);
   t.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.k;
@@ -569,8 +574,8 @@ function renderStock() {
   const r = BY[SEL];
   if (!r) return;
   // past days and the 1Y view use the longer per-stock file; today's 3M / 6M are already on the page
-  let C = HIST || RANGE === 252 ? CH[SEL] : WL.charts[SEL];
-  if (!HIST && RANGE === 252 && C !== undefined && C?.d.at(-1) !== WL.asof) C = WL.charts[SEL];   // no file, or older than today
+  let C = r.guest || HIST || RANGE === 252 ? CH[SEL] : WL.charts[SEL];
+  if (!r.guest && !HIST && RANGE === 252 && C !== undefined && C?.d.at(-1) !== WL.asof) C = WL.charts[SEL];   // no file, or older than today
   if (!C) {
     if (!HIST && RANGE !== 252) return;
     const want = SEL, host = document.getElementById('panels');
@@ -583,7 +588,7 @@ function renderStock() {
     return;
   }
   let N = C.d.length;
-  let L = N - 1, S = RANGE ? Math.max(0, N - RANGE) : 0;
+  let L = N - 1, S = RANGE || r.guest ? Math.max(0, N - (RANGE || 126)) : 0;
   if (HIST) {   // stats as of the picked day; chart from 3, 6 or 12 months before it to 2 months after
     L = 0; while (L + 1 < N && C.d[L + 1] <= HIST.asof) L++;
     S = Math.max(0, L - (RANGE || 126));
@@ -599,7 +604,7 @@ function renderStock() {
   const gl = grp && GLABEL(grp.score);
   document.getElementById('scls').innerHTML = [r.Sector, r.Industry].filter(Boolean).map(esc)
     .concat(grp ? `<a href="sectors.html#group=${encodeURIComponent(grp.name)}" title="Passes ${grp.score} of 4 group checks. Open this group on Sectors &amp; Groups">${esc(grp.name)} <span aria-hidden="true">→</span></a>` : r.Specialty ? esc(r.Specialty) : []).join(' · ');
-  document.getElementById('sdesc').innerHTML = [
+  document.getElementById('sdesc').innerHTML = (r.guest ? `<span class="offlist">Not on today's watchlist: ${esc(r.why)}</span>` : '') + [
     r.MarketCap && ['Market cap', money(r.MarketCap)],
     r.DollarVol && ['Avg $ volume', money(r.DollarVol) + (isThin(r) ? ' (thin)' : '')],
     gl && ['Group', `${gl[0]} · ${grp.score} of 4`, gl[1]],
@@ -924,7 +929,23 @@ split.addEventListener('dblclick', () => { curW = setW(curW > LW.narrow + 20 ? L
 split.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); curW = setW(curW + (e.key === 'ArrowLeft' ? -20 : 20), true); }
 });
-addEventListener('hashchange', () => { const t = decodeURIComponent(location.hash.slice(1)).toUpperCase(); if (t !== SEL && BY[t]) select(t, true); });
+// watchlist.html#<TICKER> (from Momentum 50 and Sectors & Groups): a stock off today's list is added as the guest row if it has a chart
+const hashTicker = () => { try { return decodeURIComponent(location.hash.slice(1)).toUpperCase(); } catch (e) { return ''; } };
+function openHash() {
+  const t = hashTicker(), was = SEL, first = () => { if (!SEL && VIEW[0]) select(VIEW[0].Ticker, true); };
+  if (BY[t]) { if (t !== SEL) select(t, true); return; }
+  if (HIST || !/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(t)) { first(); return; }
+  const get = u => fetch(u, { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject());
+  Promise.all([get('charts/' + encodeURIComponent(t) + '.json'), get('history/momentum.json').catch(() => null)]).then(([c, m]) => {
+    if (HIST || SEL !== was || hashTicker() !== t) return;          // something else was opened meanwhile
+    const [Company, Industry, Specialty] = m?.about?.[t] || [];
+    if (GUEST) delete BY[GUEST.Ticker];
+    CH[t] = c;
+    BY[t] = GUEST = { Ticker: t, guest: true, why: whyOff(c), today: [], recent: [], Company, Industry, Specialty, MarketCap: m?.caps?.[t] };
+    renderList(); select(t, true);
+  }).catch(first);
+}
+addEventListener('hashchange', openHash);
 
 function showDay() {
   if (FRESH?.asof !== (HIST || WL).asof) FRESH = null;
@@ -955,8 +976,7 @@ daySel.addEventListener('change', () => {
 
 renderTiles();
 renderList();
-const fromHash = decodeURIComponent(location.hash.slice(1)).toUpperCase();
-select(BY[fromHash] ? fromHash : VIEW[0].Ticker, true);
+openHash();
 }
 </script>
 </body>

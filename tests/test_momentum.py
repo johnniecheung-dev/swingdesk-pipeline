@@ -236,4 +236,19 @@ assert not any(w in q.upper() for x in (c, late, tr) for q in x.sql for w in ("I
 if len(sys.argv) > 1:                                         # page test: python tests/test_momentum.py <folder>
     for k, d in {"pending": "2026-12-31", "first": "2027-01-04", "mid": "2027-01-20", "change": "2027-01-29", "later": str(days[-1].date())}.items():
         json.dump(night[T(d)], open(os.path.join(sys.argv[1], k + ".json"), "w"))
+
+# charts for listed stocks that never were on the watchlist
+import numpy as np
+from pipeline import config as C, watchlist as W
+dd = pd.bdate_range("2025-06-02", periods=400); rng = np.random.default_rng(1)
+def px(t, n=400):
+    c_ = 50 * np.exp(np.cumsum(rng.normal(0, .02, n)))
+    return pd.DataFrame({"ticker": t, "date": dd[-n:], "open": c_, "high": c_ * 1.01, "low": c_ * .99, "close": c_, "volume": 1e6, "rs_rating": 95.0,
+                         "rs_rating_3m": 95.0, "rs_change_20d_pct": 0.0, "sector": "Tech", "industry": "I", "specialty": "G", "company_name": t})
+pr = pd.concat([px(C.RS_LINE_BENCHMARK), px("NEWA"), px("BABY", 10), px("OTHER")]); mf = lambda ts: {M.FILE: json.dumps({"size": {"50": {"lists": [{"rows": [{"t": "OTHER"}]}, {"rows": [{"t": x} for x in ts]}]}}})}
+files, ls, pb = M.charts(mf(["AAA", "NEWA", "BABY"]), {"charts/AAA.json": ""}, {}, pr, dd[-1])
+assert list(files) == ["charts/NEWA.json"] and pb is None and "BABY" in ls[-1]
+j = json.loads(files["charts/NEWA.json"]); assert len(j["d"]) >= 252 and j["d"][-1] == f"{dd[-1]:%Y-%m-%d}"
+assert M.charts({}, {}, {}, pr, dd[-1]) == ({}, [], None) and M.charts(mf(["AAA"]), {"charts/AAA.json": ""}, {}, None, dd[-1]) == ({}, [], None)
+assert M.charts({M.FILE: "{}"}, {}, {}, pr, dd[-1])[2]                  # a problem is reported, never raised
 print("MOMENTUM CHECKS PASSED")
