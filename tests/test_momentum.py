@@ -86,9 +86,12 @@ class Client:
         return types.SimpleNamespace(result=lambda: None)
 
 
+CAPS = {t: (10 ** (8 + i % 5) * 3, "2026-12-31") for i, t in enumerate(names) if t != "S007"}
+
+
 def run(c, day, **k):
     c.now = T(day)
-    files, lines, problem = M.refresh(c, T(day), {"S000", "S007", "ZZZ"}, **k)
+    files, lines, problem = M.refresh(c, T(day), {"S000", "S007", "ZZZ"}, CAPS, **k)
     return (json.loads(files[M.FILE]) if files else None), lines, problem
 
 
@@ -139,6 +142,8 @@ for n in (50, 30):
 assert final["watchlist"] == [t for t in ("S000", "S007") if t in final["about"]] and "S003" in profile.ticker.values
 
 assert all(v == ["" if t == "S003" else t + " Inc", "Chips", "" if t == "S007" else "AI Chips"] for t, v in final["about"].items())
+
+assert final["caps"] == {t: CAPS[t][0] for t in final["about"] if t in CAPS}
 
 # the evening a month ends: the new list waits, with what is held now; the finished month is no longer "so far"
 w = night[T("2027-01-29")]["size"]["50"]
@@ -194,6 +199,7 @@ for k in late.parts:
 # the trial shows the same without saving
 tr = Client("2027-02-10")
 data, lines, problem = M.update(tr, T("2027-02-10"), {"S000"}, trial=True)
+assert data["caps"] == {} and j["caps"]
 assert problem is None and data["size"] == j["size"] and not tr.parts and not tr.made and "(not saved)" in lines[0]
 
 # ── trouble ──────────────────────────────────────────────────────────────

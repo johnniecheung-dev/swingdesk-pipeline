@@ -223,7 +223,8 @@ def main():
             rep.warning(problem)
 
         # ── 4d. Momentum 50 (a problem here never stops the run) ─────────
-        m_files, lines, problem = momentum.refresh(client, day, {r["Ticker"] for r in w_rows}, write=not args.no_write_bq)
+        m_files, lines, problem = momentum.refresh(client, day, {r["Ticker"] for r in w_rows}, caps,
+                                            write=not args.no_write_bq)
         rep.section("Momentum 50", lines)
         if problem:
             rep.warning(problem)

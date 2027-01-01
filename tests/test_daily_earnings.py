@@ -37,13 +37,13 @@ def go(*args, problem=None):
                                          latest=lambda c, d: {"AAA": (5, day)}, for_watchlist=lambda c, s: {})
     R.earnings_upcoming = types.SimpleNamespace(
         refresh=lambda c: (log.update(refreshed=True), (["x"], problem))[1], stored_dates=lambda c, d: {"AAA": "2027-01-28"})
-    R.momentum = types.SimpleNamespace(refresh=lambda c, d, on, write: (
-        log.update(momentum=(d, on, write)), ({} if problem else {"history/momentum.json": "{}"}, ["x"], problem))[1])
+    R.momentum = types.SimpleNamespace(refresh=lambda c, d, on, caps, write: (
+        log.update(momentum=(d, on, write, caps)), ({} if problem else {"history/momentum.json": "{}"}, ["x"], problem))[1])
     sys.argv = ["run_daily.py", *args]
     code = R.main()
     assert code == 0 and log["site"] and log["upcoming"] == {"AAA": "2027-01-28"}, (args, code, log)
     assert (log.get("caps") == pd.Timestamp(day)) == ("refreshed" in log)
-    assert log["momentum"] == (pd.Timestamp(day), {"AAA"}, "--no-write-bq" not in args)
+    assert log["momentum"] == (pd.Timestamp(day), {"AAA"}, "--no-write-bq" not in args, {"AAA": (5, day)})
     assert ("history/momentum.json" in log["site"]) == (problem is None)
     return "refreshed" in log
 

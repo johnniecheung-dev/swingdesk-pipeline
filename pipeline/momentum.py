@@ -170,7 +170,8 @@ def results(lists, m, size):
             "spy": [num(v * 100) for v in bench[C.REFERENCE_TICKER]]}
 
 
-def site_data(client, picks, day, on_watchlist=()):
+def site_data(client, picks, day, on_watchlist=(), caps=None):
+    """caps: {ticker: (market cap, day it is from)}, each stock's latest figure."""
     lists = [(d, list(g.sort_values("rank")["ticker"])) for d, g in picks.groupby("pick_day")]
     names = sorted({t for _, x in lists for t in x})
     first = lists[0][0]
@@ -193,11 +194,12 @@ def site_data(client, picks, day, on_watchlist=()):
     return {"asof": f"{cal[-1]:%Y-%m-%d}", "days": [f"{d:%Y-%m-%d}" for d in cal], "rs": rs,
             "late": [f"{d:%Y-%m-%d}" for d, g in picks.groupby("pick_day") if g["late"].any()],
             "about": {t: [text(t, "name"), text(t, "industry"), text(t, "specialty")] for t in names},
+            "caps": {t: caps[t][0] for t in names if caps and t in caps},
             "watchlist": sorted(set(names) & set(on_watchlist)),
             "size": {str(n): results(lists, m, n) for n in SIZES}}, held_jump
 
 
-def update(client, day, on_watchlist=(), write=False, trial=False):
+def update(client, day, on_watchlist=(), caps=None, write=False, trial=False):
     """(page data or None, report lines, problem or None)."""
     day, lines, problem = pd.Timestamp(day).normalize(), [], None
     picks = read(client)
@@ -220,7 +222,7 @@ def update(client, day, on_watchlist=(), write=False, trial=False):
             lines.append(problem)
     if picks.empty:
         return None, lines + ["No list yet."], problem
-    data, jumps = site_data(client, picks, day, on_watchlist)
+    data, jumps = site_data(client, picks, day, on_watchlist, caps)
     for n in SIZES:
         s = data["size"][str(n)]
         lines.append(f"Top {n} since the start: {s['eq'][-1] - 100:+.1f}%, QQQ {s['qqq'][-1] - 100:+.1f}%, "
@@ -230,10 +232,10 @@ def update(client, day, on_watchlist=(), write=False, trial=False):
     return data, lines, problem
 
 
-def refresh(client, day, on_watchlist=(), write=True):
+def refresh(client, day, on_watchlist=(), caps=None, write=True):
     """({path: text}, report lines, problem or None). Never raises."""
     try:
-        data, lines, problem = update(client, day, on_watchlist, write)
+        data, lines, problem = update(client, day, on_watchlist, caps, write)
         return ({FILE: json.dumps(data, separators=(",", ":"), allow_nan=False)} if data else {}), lines, problem
     except Exception as ex:
         msg = f"Momentum 50 not updated, the page says so: {type(ex).__name__}: {str(ex)[:200]}"

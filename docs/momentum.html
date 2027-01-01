@@ -88,7 +88,8 @@ td a.g { font-weight: 400; text-decoration: none; } td a.g:hover { text-decorati
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
 @media (max-width: 900px) { .two { grid-template-columns: minmax(0, 1fr); } .tiles { grid-template-columns: 1fr 1fr; } .tiles .card:last-child { grid-column: 1 / -1; } }
-@media (max-width: 560px) { .hp { display: none; } }
+.ph { display: none; }
+@media (max-width: 560px) { .hp { display: none; } .ph { display: inline; } }
 @media (max-width: 480px) { nav.pages { gap: 0; flex-wrap: wrap; } nav.pages a { padding: 5px 4px; font-size: 11.5px; white-space: nowrap; } }
 </style>
 </head>
@@ -144,6 +145,7 @@ const fmt = (s, o) => day(s).toLocaleDateString('en-US', o);
 const fmtDate = s => fmt(s, { month: 'short', day: 'numeric', year: 'numeric' });
 const pct = (v, d = 1) => v == null ? '–' : (+v.toFixed(d) < 0 ? '−' : '+') + Math.abs(v).toFixed(d) + '%';
 const cls = v => v == null || +v.toFixed(1) === 0 ? '' : v < 0 ? 'dn' : 'up';
+const money = v => { const [d, u] = v >= 999.5e9 ? [1e12, 'T'] : v >= 999.5e6 ? [1e9, 'B'] : [1e6, 'M'], x = v / d; return '$' + x.toFixed(x < 9.95 ? 1 : 0) + u; };
 const price = v => v == null ? '–' : v.toFixed(2);
 const LINES = [['eq', '--s1'], ['qqq', '--s2'], ['spy', '--s7']];
 let D, GR = new Set(), size = '50', pickI = 0, show = 'all';
@@ -179,6 +181,7 @@ function render() {
   group('show', [['all', `All ${n}`], ['new', `New ${fresh}`], ['kept', `Kept ${n - fresh}`], ['dropped', `Dropped ${x.dropped.length}`]], show, k => show = k);
 
   const on = new Set(D.watchlist), live = pickI === S.lists.length - 1;
+  const caps = live && D.caps, cap = t => D.caps[t] ? money(D.caps[t]) : '–';   // latest figures, so only on the newest list
   const tick = t => on.has(t) && live ? `<a href="watchlist.html#${encodeURIComponent(t)}" title="On today's watchlist: open its chart">${esc(t)}</a>` : `<b>${esc(t)}</b>`;
   const about = t => {                                        // industry · group name; the group opens on Sectors & Groups if it is listed there
     const [name, industry, g] = D.about[t] || [];
@@ -188,10 +191,10 @@ function render() {
   const rows = show === 'dropped' ? [] : x.rows.map((r, i) => [r, i]).filter(([r]) => show === 'all' || r.new === (show === 'new'));
   $('list').innerHTML = show === 'dropped'
     ? `<p class="muted small">On the list before, ${x.bought ? 'sold at the ' + fmtDate(x.bought) + ' open' : 'to be sold at the next open'}</p><div class="chips">${x.dropped.map(t => `<span class="pill">${esc(t)}</span>`).join('') || 'None'}</div>`
-    : `<table><thead><tr><th class="l">#</th><th class="l">Stock</th>${first ? '' : '<th class="l">Change</th>'}<th>RS</th>${x.bought ? '<th class="hp">Bought at</th>' : ''}<th class="${x.bought ? 'hp' : ''}">Last</th>${first && !x.bought ? '' : `<th title="Share of the whole list's value at the last close">Share${x.bought ? '' : ' now'}</th>`}${x.bought ? '<th>Return</th>' : ''}</tr></thead><tbody>` +
-      rows.map(([r, i]) => `<tr><td class="l muted">${i + 1}</td><td class="l">${tick(r.t)}<div class="co">${about(r.t)}</div></td>` +
+    : `<table><thead><tr><th class="l">#</th><th class="l">Stock</th>${first ? '' : '<th class="l">Change</th>'}<th>RS</th>${caps ? '<th class="hp" title="Latest market cap">Mkt cap</th>' : ''}${x.bought ? '<th class="hp">Bought at</th>' : ''}<th class="${x.bought ? 'hp' : ''}">Last</th>${first && !x.bought ? '' : `<th title="Share of the whole list's value at the last close">Share${x.bought ? '' : ' now'}</th>`}${x.bought ? '<th>Return</th>' : ''}</tr></thead><tbody>` +
+      rows.map(([r, i]) => `<tr><td class="l muted">${i + 1}</td><td class="l">${tick(r.t)}<div class="co">${about(r.t)}${caps && D.caps[r.t] ? `<span class="ph"> · ${cap(r.t)}</span>` : ''}</div></td>` +
         (first ? '' : `<td class="l"><span class="pill ${r.new ? 'new' : ''}">${r.new ? 'New' : 'Kept'}</span></td>`) +
-        `<td>${D.rs[x.picked][i] ?? '–'}</td>${x.bought ? `<td class="hp">${price(r.open)}</td>` : ''}<td class="${x.bought ? 'hp' : ''}">${price(r.last)}</td>` +
+        `<td>${D.rs[x.picked][i] ?? '–'}</td>${caps ? `<td class="hp">${cap(r.t)}</td>` : ''}${x.bought ? `<td class="hp">${price(r.open)}</td>` : ''}<td class="${x.bought ? 'hp' : ''}">${price(r.last)}</td>` +
         (first && !x.bought ? '' : `<td>${r.share == null ? '–' : r.share.toFixed(1) + '%'}</td>`) +
         (x.bought ? `<td class="${cls(r.ret)}">${pct(r.ret)}</td>` : '') + '</tr>').join('') + '</tbody></table>' +
       (live && x.rows.some(r => on.has(r.t)) ? '<div class="foot">Underlined stocks are also on today\'s Watchlist.</div>' : '');
