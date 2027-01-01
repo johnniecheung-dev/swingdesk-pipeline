@@ -604,7 +604,7 @@ function renderStock() {
   const gl = grp && GLABEL(grp.score);
   document.getElementById('scls').innerHTML = [r.Sector, r.Industry].filter(Boolean).map(esc)
     .concat(grp ? `<a href="sectors.html#group=${encodeURIComponent(grp.name)}" title="Passes ${grp.score} of 4 group checks. Open this group on Sectors &amp; Groups">${esc(grp.name)} <span aria-hidden="true">→</span></a>` : r.Specialty ? esc(r.Specialty) : []).join(' · ');
-  document.getElementById('sdesc').innerHTML = (r.guest ? `<span class="offlist">Not on today's watchlist: ${esc(r.why)}</span>` : '') + [
+  document.getElementById('sdesc').innerHTML = (r.guest ? `<span class="offlist">Not on today's watchlist</span>` : '') + [
     r.MarketCap && ['Market cap', money(r.MarketCap)],
     r.DollarVol && ['Avg $ volume', money(r.DollarVol) + (isThin(r) ? ' (thin)' : '')],
     gl && ['Group', `${gl[0]} · ${grp.score} of 4`, gl[1]],
