@@ -220,7 +220,7 @@ td.muted, .muted { color: var(--text-secondary); }
     <section class="card listbox">
       <div class="filters">
         <input id="q" type="search" placeholder="Search ticker, industry, theme" aria-label="Search">
-        <select id="sector" aria-label="Sector"></select>
+        <select id="sector" aria-label="Sector or group"></select>
         <button class="markbtn" id="starred" type="button" aria-pressed="false"></button>
         <button class="markbtn" id="holding" type="button" aria-pressed="false"></button>
         <span class="count" id="count"></span>
@@ -403,10 +403,17 @@ let VIEW = [];
 let SEL = null;
 
 const secSel = document.getElementById('sector');
+// one menu: each sector, then its groups (Specialty), most stocks first. Picks are 's:<sector>' or 'g:<group>'.
+// A group that crosses sectors is listed once, under the sector with most of its stocks; picking it shows all of them.
+const inPick = (r, p) => !p || (p[0] === 'g' ? r.Specialty : r.Sector) === p.slice(2);
 function fillSectors() {
-  const secs = [...new Set(ROWS.map(r => r.Sector).filter(Boolean))].sort();
-  if (filt.sector && !secs.includes(filt.sector)) filt.sector = '';
-  secSel.innerHTML = '<option value="">All sectors</option>' + secs.map(s => `<option${s === filt.sector ? ' selected' : ''}>${esc(s)}</option>`).join('');
+  const tally = (rows, k) => { const n = {}; rows.forEach(r => { if (r[k]) n[r[k]] = (n[r[k]] || 0) + 1; });
+    return Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
+  const groups = tally(ROWS, 'Specialty').map(([g, n]) => ({ g, n, home: (tally(ROWS.filter(r => r.Specialty === g), 'Sector')[0] || [])[0] }));
+  if (!ROWS.some(r => inPick(r, filt.sector))) filt.sector = '';
+  const opt = (v, l) => `<option value="${esc(v)}"${v === filt.sector ? ' selected' : ''}>${l}</option>`;
+  secSel.innerHTML = opt('', 'All sectors and groups') + tally(ROWS, 'Sector').map(([s, n]) => opt('s:' + s, `${esc(s)} (${n})`) +
+    groups.filter(x => x.home === s).map(x => opt('g:' + x.g, `&nbsp;&nbsp;&nbsp;&nbsp;${esc(x.g)} (${x.n})`)).join('')).join('');
 }
 fillSectors();
 
@@ -443,7 +450,7 @@ function renderList() {
   VIEW = ROWS.filter(r =>
     (!filt.sig || (filt.sig === 'TODAY' ? r.today.length : r.today.includes(filt.sig))) &&
     picked.every(k => MARKS[k].has[r.Ticker]) &&
-    (!filt.sector || r.Sector === filt.sector) &&
+    inPick(r, filt.sector) &&
     (!q || [r.Ticker, r.Industry, r.Specialty, r.Sector].join(' ').toLowerCase().includes(q)));
   const col = COLS.find(c => c.k === sort.k);
   const val = col.sv || (r => r[col.k]);
