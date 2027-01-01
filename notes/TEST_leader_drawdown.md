@@ -37,3 +37,17 @@ no deeper.
 - 10% and 63 days are round numbers, not fitted. June and July 2026 were looked at before this was written: about 30%
   below the peak on 29 July with breadth at 61%, and a false alarm on 5 June.
 - One definition, one run. No second try with other numbers.
+
+## Result: FAIL (run 53149528707, scored once)
+| Trades with breadth of 55% or more | Warned: number, average | Others: number, average |
+|---|---|---|
+| LP and RLD | 556, +1.89% | 2,435, +2.74% |
+| LP | 274, +2.23% | 1,119, +2.92% |
+| RLD | 282, +1.56% | 1,316, +2.58% |
+| 2015-2020 | 86, +5.11% | 1,021, +4.52% |
+| 2021-2026 | 470, +1.30% | 1,414, +1.45% |
+| Without June and July 2026 | 515, +2.10% | 2,397, +2.87% |
+
+Only mark 1 (enough trades) passed. Warned trades still made money, did better than the others in 2015-2020, and random
+dates looked this bad 31.6% of the time. In 2025 they averaged +14.2% against +7.4%; in 2026 -3.3% against -0.9%.
+No rule, and no portfolio backtest. Keep taking LP and RLD signals when the leaders are down; the stops do the work.
