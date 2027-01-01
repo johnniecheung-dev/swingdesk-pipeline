@@ -110,7 +110,10 @@ td.tk { font-weight: 700; }
 #list tr.gone td { color: var(--text-secondary); font-weight: 400; }
 #list tr.gone b { opacity: .7; }
 #list tr.gone td.l { white-space: normal; }
-#list tr.guest { cursor: pointer; } #list tr.guest b { opacity: 1; color: var(--text-primary); }
+#list tr.guest { cursor: pointer; }
+.guestx { float: left; font: inherit; font-size: 13px; line-height: 1; color: var(--text-secondary); background: none; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; margin: 2px 9px 2px 0; cursor: pointer; }
+.guestx:hover { color: var(--text-primary); border-color: var(--axis); }
+ #list tr.guest b { opacity: 1; color: var(--text-primary); }
 .co-desc .offlist { white-space: normal; max-width: 100%; color: var(--text-primary); background: color-mix(in srgb, var(--warn) 16%, transparent); border-radius: 6px; padding: 1px 7px; }
 #list tr.gone small { display: block; font-size: .85em; opacity: .8; }
 @container (max-width: 385px) { th, td { padding-left: 3px; padding-right: 3px; } }
@@ -477,13 +480,18 @@ function renderList() {
   const t = document.getElementById('list');
   const cols = COLS.filter(c => !c.show || c.show());
   t.innerHTML = `<thead><tr>${cols.map(c => `<th class="${c.c || ''}" data-k="${c.k}" ${c.t ? `title="${c.t}"` : ''} ${sort.k === c.k ? `aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>${c.l}</th>`).join('')}</tr></thead>
-    <tbody>${guest ? `<tr class="gone guest" data-t="${esc(guest.Ticker)}" aria-selected="${guest.Ticker === SEL}"><td class="tk">${markBtns(guest.Ticker)}<b>${esc(guest.Ticker)}</b></td><td class="l" colspan="${cols.length - 1}">Not on today's watchlist<small>${esc(guest.why)}</small></td></tr>` : ''}${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${cols.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}${gone.map(t => `<tr class="gone"><td class="tk">${markBtns(t)}<b>${esc(t)}</b></td><td class="l" colspan="${cols.length - 1}">${HIST ? 'Not on the list that day' : `<span data-why="${esc(t)}">${esc(WHY[t] || 'Checking why…')}</span><small>Last on the list ${esc(fmtDate(MARKS[picked[0]].has[t]))}</small>`}</td></tr>`).join('')}${picked.length && !VIEW.length && !gone.length && !(guest && picked.length && picked.every(k => MARKS[k].has[guest.Ticker])) ? `<tr class="gone"><td class="l" colspan="${cols.length}">${none}</td></tr>` : ''}</tbody>`;
+    <tbody>${guest ? `<tr class="gone guest" data-t="${esc(guest.Ticker)}" aria-selected="${guest.Ticker === SEL}"><td class="tk">${markBtns(guest.Ticker)}<b>${esc(guest.Ticker)}</b></td><td class="l" colspan="${cols.length - 1}"><button type="button" class="guestx" id="guestx" aria-label="Remove ${esc(guest.Ticker)} from the list" title="Remove this row">✕</button>Not on today's watchlist<small>${esc(guest.why)}</small></td></tr>` : ''}${VIEW.map(r => `<tr data-t="${esc(r.Ticker)}" aria-selected="${r.Ticker === SEL}">${cols.map(c => `<td class="${c.c || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}${gone.map(t => `<tr class="gone"><td class="tk">${markBtns(t)}<b>${esc(t)}</b></td><td class="l" colspan="${cols.length - 1}">${HIST ? 'Not on the list that day' : `<span data-why="${esc(t)}">${esc(WHY[t] || 'Checking why…')}</span><small>Last on the list ${esc(fmtDate(MARKS[picked[0]].has[t]))}</small>`}</td></tr>`).join('')}${picked.length && !VIEW.length && !gone.length && !(guest && picked.length && picked.every(k => MARKS[k].has[guest.Ticker])) ? `<tr class="gone"><td class="l" colspan="${cols.length}">${none}</td></tr>` : ''}</tbody>`;
   if (!HIST) gone.forEach(loadWhy);
   t.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.k;
     sort = sort.k === k ? { k, dir: -sort.dir } : { k, dir: ['Ticker', 'Specialty', 'eDays'].includes(k) ? 1 : -1 };
     renderList();
   }));
+  document.getElementById('guestx')?.addEventListener('click', e => {
+    e.stopPropagation();
+    const g = GUEST.Ticker; delete BY[g]; GUEST = null; renderList();
+    if (SEL === g) select((VIEW[0] || ROWS[0]).Ticker, true);
+  });
   t.querySelectorAll('tbody tr[data-t]').forEach(tr => tr.addEventListener('click', () => select(tr.dataset.t)));
 }
 KINDS.forEach(k => document.getElementById(MARKS[k].btn).addEventListener('click', () => { filt[k] = !filt[k]; renderList(); }));
