@@ -124,11 +124,19 @@ td.muted, .muted { color: var(--text-secondary); }
 .chartcard { padding: 14px 16px 10px; }
 .stock-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
 .stock-head h2 { margin: 0; font-size: 24px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.stock-head h2 .px { font-size: 18px; font-weight: 600; }
+.stock-head h2 .px { font-size: 20px; font-weight: 600; }
 .stock-head h2 .chg { font-size: 14px; font-weight: 600; }
-.stock-head .co { font-size: 15px; font-weight: 600; margin-top: 2px; }
-.stock-head .co:empty { display: none; }
-.stock-head .desc { color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
+.co-line { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 24px; flex-wrap: wrap; font-size: 14px; margin-top: 4px; }
+.co-line .co { font-weight: 600; }
+.co-line .co:empty { display: none; }
+.co-line .cls { margin-left: auto; color: var(--text-secondary); }
+.co-line .cls a { color: color-mix(in srgb, var(--s1) 82%, var(--text-primary)); text-decoration: none; white-space: nowrap; }
+.co-line .cls a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.co-desc span { white-space: nowrap; }
+.co-desc i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 2px 0 3px; }
+@media (max-width: 640px) { .co-line .cls { margin-left: 0; } }
+.co-desc { display: flex; flex-wrap: wrap; gap: 2px 18px; color: var(--text-secondary); font-size: 12.5px; margin: 6px 0 0; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.co-desc b { color: var(--text-primary); font-weight: 600; margin-left: 3px; }
 .nav-btns { display: flex; gap: 6px; }
 .nav-btns button, .seg button { font: inherit; font-size: 12.5px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 7px; padding: 5px 10px; cursor: pointer; }
 .seg { display: inline-flex; }
@@ -211,7 +219,7 @@ td.muted, .muted { color: var(--text-secondary); }
     <section class="card listbox">
       <div class="filters">
         <input id="q" type="search" placeholder="Search ticker, industry, theme" aria-label="Search">
-        <select id="sector" aria-label="Sector"></select>
+        <select id="sector" aria-label="Sector or group"></select>
         <button class="markbtn" id="starred" type="button" aria-pressed="false"></button>
         <button class="markbtn" id="holding" type="button" aria-pressed="false"></button>
         <span class="count" id="count"></span>
@@ -222,7 +230,7 @@ td.muted, .muted { color: var(--text-secondary); }
 
     <section class="card chartcard" id="chartcard">
       <div class="stock-head">
-        <div><h2 id="sh"></h2><div class="co" id="sco"></div><div class="desc" id="sdesc"></div></div>
+        <h2 id="sh"></h2>
         <div class="nav-btns">
           <div class="seg" id="range" role="group" aria-label="Chart range">
             <button type="button" data-n="63">3M</button><button type="button" data-n="0" aria-pressed="true">6M</button><button type="button" data-n="252">1Y</button>
@@ -231,12 +239,14 @@ td.muted, .muted { color: var(--text-secondary); }
           <button type="button" id="next" title="Next (↓ or j)">Next ↓</button>
         </div>
       </div>
-      <div class="legend" id="legend"></div>
+      <div class="co-line"><span class="co" id="sco"></span><span class="cls" id="scls"></span></div>
+      <div class="co-desc" id="sdesc"></div>
       <div id="panels"></div>
     </section>
   </div>
 
   <p class="foot" id="foot"></p>
+  <p class="foot">Personal research site. Not financial advice, and not a recommendation to buy or sell. Data may be wrong, late or incomplete. Do your own research.</p>
 </div>
 
 <script src="watchlist_data.js"></script>
@@ -382,21 +392,28 @@ const COLS = [
   { k: '_today', l: 'Today', f: r => pills(r.today), c: 'l', sv: r => r.today.length * 10 + r.recent.length },
   { k: '_recent', l: 'Last 5d', f: r => pills(r.recent.filter(x => !r.today.includes(x)), true), c: 'l c-recent', sv: r => r.recent.length },
   { k: 'RS', l: 'RS', f: r => f1(r.RS).replace('.0', '') },
-  { k: '_group', l: 'Group', f: groupCell, c: 'l', sv: r => groupOf(r)?.score ?? -1, t: 'Strength of the stock\'s group, from the Sectors & Groups page', show: () => ROWS.some(groupOf) },
+  { k: '_group', l: 'Group', f: groupCell, c: 'l', sv: r => groupOf(r)?.score ?? -1, t: 'How strong the group is, not the stock itself: Leading passes all 4 checks, Mixed 2 or 3, Lagging 0 or 1', show: () => ROWS.some(groupOf) },
   { k: 'DollarVol', l: 'Avg $ vol', f: r => r.DollarVol == null ? '<span class="muted">—</span>' : isThin(r) ? `<span class="thin" title="Under ${money(WL.criteria.dvolCaution)} a day: check the spread and size carefully">${money(r.DollarVol)}</span>` : money(r.DollarVol), t: `Average dollar volume a day, last ${WL.criteria.dvolDays} trading days`, show: () => ROWS.some(r => r.DollarVol != null) },
   { k: 'eDays', l: 'Earn.', f: r => r.Earnings ? `<span class="${r.eDays != null && r.eDays <= 7 ? 'soon' : ''}">${new Date(r.Earnings + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>` : '<span class="muted">—</span>', sv: r => r.eDays ?? 9999, t: 'Next earnings date' },
   { k: 'MarketCap', l: 'Mkt cap', f: r => !r.MarketCap ? '<span class="muted">—</span>' : r.MarketCapDate && r.MarketCapDate !== r.Date ? `<span class="muted" title="Last known, from ${esc(fmtDate(r.MarketCapDate))}">${money(r.MarketCap)}*</span>` : money(r.MarketCap), c: 'c-cap', t: 'Market cap on that day (* = last known)', show: () => ROWS.some(r => r.MarketCap) },
-  { k: 'Industry', l: 'Industry', f: r => esc(r.Industry), c: 'l muted c-ind' },
+  { k: 'Specialty', l: 'Group name', f: r => esc(r.Specialty || '—'), sv: r => r.Specialty || '', c: 'l muted c-ind', t: 'The group this stock belongs to' },
 ];
 let sort = { k: '_today', dir: -1 };
 let VIEW = [];
 let SEL = null;
 
 const secSel = document.getElementById('sector');
+// one menu: each sector, then its groups (Specialty), most stocks first. Picks are 's:<sector>' or 'g:<group>'.
+// A group that crosses sectors is listed once, under the sector with most of its stocks; picking it shows all of them.
+const inPick = (r, p) => !p || (p[0] === 'g' ? r.Specialty : r.Sector) === p.slice(2);
 function fillSectors() {
-  const secs = [...new Set(ROWS.map(r => r.Sector).filter(Boolean))].sort();
-  if (filt.sector && !secs.includes(filt.sector)) filt.sector = '';
-  secSel.innerHTML = '<option value="">All sectors</option>' + secs.map(s => `<option${s === filt.sector ? ' selected' : ''}>${esc(s)}</option>`).join('');
+  const tally = (rows, k) => { const n = {}; rows.forEach(r => { if (r[k]) n[r[k]] = (n[r[k]] || 0) + 1; });
+    return Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
+  const groups = tally(ROWS, 'Specialty').map(([g, n]) => ({ g, n, home: (tally(ROWS.filter(r => r.Specialty === g), 'Sector')[0] || [])[0] }));
+  if (!ROWS.some(r => inPick(r, filt.sector))) filt.sector = '';
+  const opt = (v, l) => `<option value="${esc(v)}"${v === filt.sector ? ' selected' : ''}>${l}</option>`;
+  secSel.innerHTML = opt('', 'All sectors and groups') + tally(ROWS, 'Sector').map(([s, n]) => opt('s:' + s, `${esc(s)} (${n})`) +
+    groups.filter(x => x.home === s).map(x => opt('g:' + x.g, `&nbsp;&nbsp;&nbsp;&nbsp;${esc(x.g)} (${x.n})`)).join('')).join('');
 }
 fillSectors();
 
@@ -433,7 +450,7 @@ function renderList() {
   VIEW = ROWS.filter(r =>
     (!filt.sig || (filt.sig === 'TODAY' ? r.today.length : r.today.includes(filt.sig))) &&
     picked.every(k => MARKS[k].has[r.Ticker]) &&
-    (!filt.sector || r.Sector === filt.sector) &&
+    inPick(r, filt.sector) &&
     (!q || [r.Ticker, r.Industry, r.Specialty, r.Sector].join(' ').toLowerCase().includes(q)));
   const col = COLS.find(c => c.k === sort.k);
   const val = col.sv || (r => r[col.k]);
@@ -458,7 +475,7 @@ function renderList() {
   if (!HIST) gone.forEach(loadWhy);
   t.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
     const k = th.dataset.k;
-    sort = sort.k === k ? { k, dir: -sort.dir } : { k, dir: ['Ticker', 'Industry', 'eDays'].includes(k) ? 1 : -1 };
+    sort = sort.k === k ? { k, dir: -sort.dir } : { k, dir: ['Ticker', 'Specialty', 'eDays'].includes(k) ? 1 : -1 };
     renderList();
   }));
   t.querySelectorAll('tbody tr[data-t]').forEach(tr => tr.addEventListener('click', () => select(tr.dataset.t)));
@@ -577,8 +594,15 @@ function renderStock() {
   document.getElementById('sh').innerHTML =
     `${markBtns(SEL)}${esc(SEL)} <span class="px">${px(C.c[L])}</span><span class="chg" style="color:${chg >= 0 ? 'var(--text-primary)' : 'var(--text-secondary)'}">${chg >= 0 ? '▲' : '▼'} ${sgn(chg, 2)}</span> ${pills(r.today)}${pills(r.recent.filter(x => !r.today.includes(x)), true)}`;
   document.getElementById('sco').textContent = r.Company || '';
-  document.getElementById('sdesc').textContent =
-    [r.Sector, r.Industry, r.Specialty].filter(Boolean).join(' · ') + (r.MarketCap ? ` · Market cap ${money(r.MarketCap)}` : '') + (r.DollarVol ? ` · Avg $ volume ${money(r.DollarVol)}${isThin(r) ? ' (thin)' : ''}` : '') + (groupOf(r) ? ` · Group ${GLABEL(groupOf(r).score)[0]} (${groupOf(r).score} of 4)` : '') + (r.Earnings ? ` · Earnings ${fmtDate(r.Earnings)}${r.eDays != null ? ` (in ${r.eDays} days)` : ''}` : '');
+  const grp = groupOf(r);                              // null on past days and for groups the Sectors & Groups table leaves out
+  const gl = grp && GLABEL(grp.score);
+  document.getElementById('scls').innerHTML = [r.Sector, r.Industry].filter(Boolean).map(esc)
+    .concat(grp ? `<a href="sectors.html#group=${encodeURIComponent(grp.name)}" title="Passes ${grp.score} of 4 group checks. Open this group on Sectors &amp; Groups">${esc(grp.name)} <span aria-hidden="true">→</span></a>` : r.Specialty ? esc(r.Specialty) : []).join(' · ');
+  document.getElementById('sdesc').innerHTML = [
+    r.MarketCap && ['Market cap', money(r.MarketCap)],
+    r.DollarVol && ['Avg $ volume', money(r.DollarVol) + (isThin(r) ? ' (thin)' : '')],
+    gl && ['Group', `${gl[0]} · ${grp.score} of 4`, gl[1]],
+    r.Earnings && ['Earnings', fmtDate(r.Earnings) + (r.eDays != null ? ` · ${r.eDays} days` : '')]].filter(Boolean).map(([l, v, c]) => `<span>${l} ${c ? `<i style="background:var(${c})"></i>` : ''}<b>${esc(v)}</b></span>`).join('');
 
   C.a20 ??= C.c.map((c, i) => c == null || C.e20[i] == null || !C.atrp[i] ? null : (c - C.e20[i]) / (C.atrp[i] * c / 100));
   const priceLegend = LEGEND.map(([c, v, l]) =>
