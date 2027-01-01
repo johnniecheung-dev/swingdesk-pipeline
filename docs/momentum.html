@@ -242,7 +242,7 @@ document.getElementById('themeBtn').addEventListener('click', () => {
   try { localStorage.setItem('mbd-theme', root.dataset.theme); } catch (e) {}
 });
 
-fetch('history/momentum.json').then(x => x.ok ? x.json() : Promise.reject()).then(j => {
+fetch('history/momentum.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(j => {
   D = j;
   try { if (D.size[localStorage.m50size]) size = localStorage.m50size; } catch {}
   const L = D.size[size].lists;
@@ -256,7 +256,7 @@ fetch('history/momentum.json').then(x => x.ok ? x.json() : Promise.reject()).the
   render();
   let w = innerWidth;
   addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; render(); } });
-  fetch('history/groups.json').then(x => x.ok ? x.json() : Promise.reject()).then(g => { GR = new Set(g.groups.map(x => x.name)); render(); }).catch(() => {});
+  fetch('history/groups.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : Promise.reject()).then(g => { GR = new Set(g.groups.map(x => x.name)); render(); }).catch(() => {});
 }).catch(() => { $('none').hidden = false; $('none').textContent = 'The list is not available right now. It is rebuilt after the next US trading day.'; });
 }
 </script>
