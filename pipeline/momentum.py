@@ -1,6 +1,7 @@
 """Momentum 50: the 50 strongest stocks by RS, picked once a month and followed from then on.
 
-  python -m pipeline.momentum      trial: shows the lists and results; nothing is saved or published
+  python -m pipeline.momentum          trial: shows the lists and results; nothing is saved or published
+  python -m pipeline.momentum repick   picks the newest list again and replaces it; refused once its trading has started
 The nightly run calls refresh(), which saves a new list when a month has ended and writes history/momentum.json.
 
 A live record of the KEEP rotation in rotation_test.py (same ranking, same arithmetic), for 50 stocks and for the
@@ -8,12 +9,13 @@ first 30 of the same list:
   pick         close of the last trading day of a month
   trade        open of the next trading day: sell what dropped off, buy what is new, bring every holding back to
                an equal share
+  left out     besides what rotation_test.py leaves out: stocks that hardly move, mostly takeovers (STUCK there)
   costs        0.2% of everything bought or sold
   SPY and QQQ  bought at the same first open, price only, no costs
 Prices are not dividend-adjusted. A stock that stops trading is sold at its last close at the next change.
 
 Each list is one partition of the table momentum_picks, written only if that partition is empty, so a saved list
-never changes. Results are worked out again every night from the lists and the stored prices.
+never changes (repick is the one exception). Results are worked out again every night from the lists and the stored prices.
 "Late" = saved after the day it should have been bought, still using only what was known on the pick day.
 """
 import json
@@ -63,6 +65,7 @@ def pick(client, day, sector, today):
     if rated.iloc[-1] < MIN_RATED * rated.iloc[-2]:
         raise RuntimeError(f"only {rated.iloc[-1]:,} stocks have an RS rating on {day.date()}, {rated.iloc[-2]:,} the day before")
     d = R.candidates(m, len(cal) - 1, None, sector, R.not_stocks(m["close"].columns, sector))
+    d = R.not_stuck(d)
     d = d.loc[R.weights(d, "ORIGINAL", max(SIZES)).index]
     if len(d) < max(SIZES):
         raise RuntimeError(f"only {len(d)} stocks qualify on {day.date()}")
@@ -83,8 +86,8 @@ def read(client):
     return t
 
 
-def save(client, t):
-    """One new list. BigQuery refuses it if that day already has one."""
+def save(client, t, replace=False):
+    """One new list. BigQuery refuses it if that day already has one, unless it is being replaced."""
     from google.cloud import bigquery
     f = bigquery.SchemaField
     schema = [f("pick_day", "DATE", "REQUIRED"), f("rank", "INT64", "REQUIRED"), f("ticker", "STRING", "REQUIRED"),
@@ -94,7 +97,36 @@ def save(client, t):
     client.create_table(table, exists_ok=True)
     day = t["pick_day"].iloc[0]
     client.load_table_from_dataframe(t.assign(pick_day=t["pick_day"].dt.date), f"{TABLE}${day:%Y%m%d}",
-                                     job_config=bigquery.LoadJobConfig(write_disposition="WRITE_EMPTY", schema=schema)).result()
+                                     job_config=bigquery.LoadJobConfig(write_disposition="WRITE_TRUNCATE" if replace else "WRITE_EMPTY", schema=schema)).result()
+
+
+def first_open(pick_day):
+    """New York time at which trading of a list starts, at the earliest."""
+    d = pick_day + pd.offsets.BDay(1)
+    return (d + pd.offsets.BDay(1) if (d.month, d.day) == (1, 1) else d) + pd.Timedelta(hours=9, minutes=30)
+
+
+def repick(client, now):
+    """Replaces the newest list by today's rules, only before its first open. now: New York time. Returns report lines."""
+    picks = read(client)
+    if picks.empty:
+        raise RuntimeError("no list has been saved yet")
+    day = picks["pick_day"].max()
+    latest = pd.Timestamp(client.query(f"""SELECT MAX(date) AS d FROM `{C.PRICE_TABLE}` WHERE ticker = '{C.REFERENCE_TICKER}'
+        AND date >= DATE '{day:%Y-%m-%d}'""").to_dataframe()["d"].iloc[0])
+    if latest != day or now >= first_open(day):
+        raise RuntimeError(f"trading of the list picked on {day.date()} has started, so it can't be replaced")
+    sector = client.query(R.PROFILE_SQL).to_dataframe().set_index("ticker")["sector"].dropna().to_dict()
+    old, new = list(picks.loc[picks["pick_day"] == day, "ticker"]), pick(client, day, sector, day)
+    if list(new["ticker"]) == old:
+        return [f"The list picked on {day.date()} stays the same."]
+    save(client, new, replace=True)
+    saved = read(client)
+    if list(saved.loc[saved["pick_day"] == day, "ticker"]) != list(new["ticker"]):
+        raise RuntimeError("the new list could not be read back")
+    return [f"The list picked on {day.date()} was replaced before its first open.",
+            f"Out: {', '.join(t for t in old if t not in set(new['ticker'])) or 'none'}",
+            f"In: {', '.join(t for t in new['ticker'] if t not in old) or 'none'}", f"List: {', '.join(new['ticker'])}"]
 
 
 # ── results ──────────────────────────────────────────────────────────────
@@ -208,9 +240,19 @@ def refresh(client, day, on_watchlist=(), write=True):
         return {}, [msg], msg
 
 
-def main():
+def main(argv=()):
     from google.cloud import bigquery
     client, rep = bigquery.Client(project=C.PROJECT), Report()
+    if list(argv) == ["repick"]:
+        try:
+            rep.section("Momentum 50: newest list picked again",
+                        repick(client, pd.Timestamp.now(tz="America/New_York").tz_localize(None)))
+            return 0
+        except Exception as ex:
+            rep.error(f"Nothing was replaced or published: {type(ex).__name__}: {str(ex)[:200]}")
+            return 1
+        finally:
+            rep.write()
     day = client.query(f"""SELECT MAX(date) AS d FROM `{C.PRICE_TABLE}` WHERE ticker = '{C.REFERENCE_TICKER}'
                            AND date >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY)""").to_dataframe()["d"].iloc[0]
     data, lines, problem = update(client, day, trial=True)
@@ -228,4 +270,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

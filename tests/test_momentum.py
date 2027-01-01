@@ -59,6 +59,9 @@ class Client:
         if "company_profile" in sql:
             return profile.copy()
         lim = [T(x) for x in re.findall(r"DATE '(\d{4}-\d\d-\d\d)'", sql)]
+        if "MAX(date)" in sql:
+            x = self.data[(self.data.ticker == "SPY") & (self.data.d >= lim[0]) & (self.data.d <= self.now)]
+            return pd.DataFrame({"d": [x.date.max()]})
         assert len(lim) == 2
         x = self.data[(self.data.d >= lim[0]) & (self.data.d <= min(lim[1], self.now))]
         if "DISTINCT date" in sql:
@@ -74,10 +77,10 @@ class Client:
         assert exists_ok; self.made = True
 
     def load_table_from_dataframe(self, df, dest, job_config):
-        assert job_config.write_disposition == "WRITE_EMPTY"
+        assert job_config.write_disposition in ("WRITE_EMPTY", "WRITE_TRUNCATE")
         part = dest.split("$")[1]
         assert set(pd.to_datetime(df["pick_day"]).dt.strftime("%Y%m%d")) == {part}
-        if part in self.parts:
+        if part in self.parts and job_config.write_disposition == "WRITE_EMPTY":
             raise Conflict("partition is not empty")
         self.parts[part] = df.copy()
         return types.SimpleNamespace(result=lambda: None)
@@ -121,8 +124,8 @@ final = night[days[-1]]
 for n in (50, 30):
     S = final["size"][str(n)]
     for (r, a, b), x in zip(R.periods(cal), S["lists"]):
-        assert [q["t"] for q in x["rows"]] == list(R.weights(R.candidates(m, r, a, sector, ex), "ORIGINAL", n).index)
-    eq, _ = R.simulate_keep(m, sector, ex, R.COST, n)
+        assert [q["t"] for q in x["rows"]] == list(R.weights(R.not_stuck(R.candidates(m, r, a, sector, ex)), "ORIGINAL", n).index)
+    eq, _ = R.simulate_keep(m, sector, ex, R.COST, n, R.not_stuck)
     assert [f"{d:%Y-%m-%d}" for d in eq.index] == final["days"] and np.allclose(S["eq"], eq * 100, atol=.006)
     assert abs(np.prod([1 + q["ret"] / 100 for q in S["months"]]) * 100 - S["eq"][-1]) < .1
     assert S["worst"] == round((eq / eq.cummax() - 1).min() * 100, 2)
@@ -155,6 +158,32 @@ try:
     M.save(c, M.pick(c, T("2027-01-29"), sector, days[-1])); raise SystemExit("overwrote a saved list")
 except Conflict:
     pass
+
+# ── a takeover stock is left out, and the newest list can be replaced only before its first open ──
+assert M.first_open(T("2026-12-31")) == T("2027-01-04 09:30") and M.first_open(T("2027-01-29")) == T("2027-02-01 09:30")
+rp = Client("2026-12-31")
+run(rp, "2026-12-31")
+before = list(rp.parts["20261231"]["ticker"])
+gone = before[4]
+stuck = ALL.copy()
+w = (stuck.ticker == gone) & (stuck.d >= "2026-12-10")
+stuck.loc[w, "close"] = 80 * (1 + 0.0005 * (np.arange(w.sum()) % 2))
+rp.data = stuck
+for when in ("2027-01-04 09:30", "2027-01-05 08:00"):
+    try:
+        M.repick(rp, T(when)); raise SystemExit("replaced a list after its first open")
+    except RuntimeError as ex:
+        assert "has started" in str(ex)
+assert list(rp.parts["20261231"]["ticker"]) == before
+lines = M.repick(rp, T("2027-01-04 09:29"))
+after = list(rp.parts["20261231"]["ticker"])
+assert gone not in after and after[:49] == [t for t in before if t != gone] and len(set(after)) == 50, lines
+assert f"Out: {gone}" in lines and not rp.parts["20261231"]["late"].any() and "stays the same" in M.repick(rp, T("2027-01-02"))[0]
+rp.now = T("2027-01-04")                                       # its first prices are loaded: too late, whatever the clock says
+try:
+    M.repick(rp, T("2027-01-01")); raise SystemExit("replaced a list that is trading")
+except RuntimeError as ex:
+    assert "has started" in str(ex)
 
 # ── late lists: same stocks, marked late ─────────────────────────────────
 late = Client("2027-02-10")

@@ -35,8 +35,10 @@ back. All trades are at the first open of the month: sell what dropped off, buy 
 holding back to an equal slot. Costs are charged only on what is traded.
 
 STUCK (fixed 2027-01-01, before its first run): a stock under a takeover offer keeps a high RS but hardly moves. Stuck
-= the median of its last 10 daily moves, up or down, is under 0.5% on the rank day. Momentum 50 leaves these out if
+= the median of its last 10 daily moves, up or down, is under 0.25% on the rank day. Momentum 50 leaves these out if
 that costs KEEP no more than 1 point a year and its max drawdown gets no more than 2 points deeper, for 50 and for 30.
+The limit was 0.5% in the first run (passed, run 53135440603). It was lowered because of what it caught, not because of
+returns: 101 of the 115 stocks skipped had moves of 0.25% or more, mostly calm stocks with no offer (GMAB on 2026-12-31).
 """
 import sys
 
@@ -51,7 +53,7 @@ SECTOR_MAX, WEIGHT_CAP = 6, 2 / TOP_N
 EDGE_MIN, DD_FLOOR = 0.03, -0.35
 FIRST_YEAR, SPLIT_YEAR = 2015, 2021
 DD_GAIN_MIN, CAGR_LOSS_MAX = 0.05, 0.02     # top 50 against top 30
-STUCK_DAYS, STUCK_MOVE = 10, 0.005
+STUCK_DAYS, STUCK_MOVE = 10, 0.0025
 STUCK_CAGR_LOSS, STUCK_DD_LOSS = 0.01, 0.02
 HINDSIGHT = ["GME", "RGC"]
 OLD_NAMES = ["IAC", "GLPG"]
@@ -366,7 +368,7 @@ def stuck_report(m, sector, base):
         out += [{"picked": f"{cal[r]:%Y-%m-%d}", "ticker": t, "rank": list(d.index).index(t) + 1, "RS": d["rs"][t],
                  "median move": f"{d['move'][t]:.2%}", "month after": pct(m["close"][t].iloc[r:b + 1].ffill().iloc[-1] / m["close"][t].iloc[r] - 1)}
                 for t in d.index if d["move"][t] < STUCK_MOVE]
-    rep.table(f"Leaving out stuck stocks (median of {STUCK_DAYS} daily moves under {STUCK_MOVE:.1%}): {'PASS' if ok else 'FAIL'}",
+    rep.table(f"Leaving out stuck stocks (median of {STUCK_DAYS} daily moves under {STUCK_MOVE:.2%}): {'PASS' if ok else 'FAIL'}",
               pd.DataFrame(rows), note="Rule and bar: STUCK at the top of pipeline/rotation_test.py, fixed before the run.")
     q = np.quantile(moves, [.01, .02, .05, .1, .5])
     rep.section("Median daily move of every top 50 pick", ["lowest 1%, 2%, 5%, 10% and the middle: " + ", ".join(f"{v:.2f}%" for v in q)])

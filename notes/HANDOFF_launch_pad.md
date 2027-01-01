@@ -721,7 +721,10 @@ delisted stocks (sections of 25 and 26 Dec 2026), so this record is the fair tes
 - Same ranking and same arithmetic as the KEEP rows of `rotation_test.py` (`keep_equity` is shared). The first 30 of the
   list are followed as well.
 - The nightly run saves a new list on the last trading day of a month, before the next open. `site-only` does too. The
-  table is written only when that day's partition is empty, so a saved list never changes. Don't edit or delete one.
+  table is written only when that day's partition is empty, so a saved list never changes. Don't edit or delete one. The one
+  exception is `momentum-repick`, which refuses once the list's first open has passed.
+- Stocks that hardly move are left out (median of the last 10 daily moves under 0.25%): they are mostly takeovers such as
+  BRZE and LIND. Rule, bar and results: STUCK in `rotation_test.py`, mode `rotation-test` with the ticker field `stuck`.
 - The first list is picked on 31 Dec 2026 (`M50_FIRST_PICK_DAY`). If it is saved after 4 Jan 2027's prices are loaded,
   the page says it was saved late; it is still picked only from 31 Dec data.
 - A problem here never stops the nightly run: the page then says the list is not available.
